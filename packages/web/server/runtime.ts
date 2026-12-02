@@ -2732,7 +2732,7 @@ async function main(options: WebUiServerOptions = {}) {
     writeSseEvent,
     pluginNotificationEmitter,
     sessionRuntime,
-    isSessionStatusComplete: () => isOpenCodeReady && globalMessageStreamHub.isConnected() && desktopUpdateSessions.isReady(),
+    isSessionStatusComplete: () => globalMessageStreamHub.isConnected() && desktopUpdateSessions.isReady(),
     setPushInitialized,
     fs,
     os,
