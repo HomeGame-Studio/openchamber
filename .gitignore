@@ -84,3 +84,15 @@ artifacts/
 # TypeScript build-mode caches: UI declarations for project references
 packages/ui/.tsbuild/
 *.tsbuildinfo
+
+# Teamforge gateway state and operator-owned runtime credentials
+.teamforge-state/
+*.sqlite
+*.sqlite-wal
+*.sqlite-shm
+
+# Generated HomeGame deployment assets and local platform identity
+/public/
+/bin/
+/.vercel/
+deployment/teamforge/public/openchamber-build.json

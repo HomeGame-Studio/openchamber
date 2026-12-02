@@ -1,0 +1,25 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Teamforge · Build together</title><link rel="stylesheet" href="/collaborate.css"></head>
+<body>
+<div id="auth" class="auth"><div class="brand-mark">TF</div><h1>Build together.</h1><p>Your team's private agent workspace.</p><div id="sign-in">Loading sign-in…</div></div>
+<div id="app" hidden>
+  <aside class="sidebar"><div class="brand"><span class="brand-mark">TF</span><div><strong>Teamforge</strong><small>Home Game</small></div></div>
+    <div class="section-label"><span>CHANNELS</span><button id="add-channel" class="icon" aria-label="Create channel" hidden>+</button></div>
+    <nav id="channels" aria-label="Channels"></nav>
+    <div class="sidebar-note">One channel. One repository.<br>A shared place to build.</div>
+    <footer><div id="user"></div><button id="sign-out" class="quiet">Sign out</button><a href="/">Original Teamforge</a></footer>
+  </aside>
+  <main><header><div><h1 id="channel-title">Your workspace</h1><p id="channel-description">Choose a channel to begin.</p><select id="mobile-channels" aria-label="Choose channel"></select></div><div class="header-actions"><button id="members" disabled>Members</button><button id="invite" hidden>Invite</button></div></header>
+    <div id="notice" role="status" hidden></div>
+    <div class="workspace-grid"><section class="agent-workspace" aria-label="Agent workspace">
+      <div class="workspace-toolbar"><span>AGENT WORKSPACE <span class="muted">· OpenChamber</span></span><button id="open-workspace" disabled>Open workspace</button></div>
+      <div id="empty" class="empty"><div class="spark">✦</div><h2>A place for your next idea.</h2><p id="empty-copy">Create a channel, connect a repository, and invite your teammates.</p><button id="empty-create" hidden>Create your first channel</button></div>
+      <div id="workspace" hidden></div>
+      <div class="workspace-hint">In the agent composer, tag <code>@claude</code>, <code>@gpt</code>, or <code>@provider/model</code>. Attach files there to give the agent context.</div>
+    </section>
+    <aside class="team-chat"><div class="chat-title"><strong>Earlier channel notes</strong><span id="sync">Ready</span></div><div id="messages" role="log" aria-label="Channel messages"></div><p class="workspace-hint">New messages and agent replies are together in your workspace.</p></aside></div>
+  </main>
+</div>
+<dialog id="dialog"><form method="dialog"><button class="dialog-close" aria-label="Close dialog">×</button></form><h2 id="dialog-title"></h2><div id="dialog-content"></div></dialog>
+<script type="module" src="/collaborate.js"></script>
+</body></html>

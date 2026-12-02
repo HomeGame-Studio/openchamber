@@ -1,0 +1,29 @@
+{
+  "version": 2,
+  "buildCommand": "bun run build:web && node deployment/teamforge/scripts/install-gh.mjs && bun scripts/package-teamforge.mjs",
+  "functions": {
+    "api/chat.js": {
+      "maxDuration": 300
+    },
+    "api/run.js": {
+      "maxDuration": 300
+    },
+    "api/repo.js": {
+      "maxDuration": 60
+    },
+    "api/github.js": {
+      "maxDuration": 300,
+      "includeFiles": "bin/gh"
+    },
+    "api/attachment.js": {
+      "maxDuration": 30
+    },
+    "api/collaboration.js": {
+      "maxDuration": 600,
+      "includeFiles": "deployment/teamforge/{lib/channel-gateway.mjs,public/openchamber-build.json}"
+    }
+  },
+  "framework": null,
+  "installCommand": "ELECTRON_SKIP_BINARY_DOWNLOAD=1 bun install --frozen-lockfile && npm ci --prefix deployment/teamforge --ignore-scripts",
+  "outputDirectory": "public"
+}

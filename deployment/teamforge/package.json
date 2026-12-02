@@ -1,0 +1,21 @@
+{
+  "name": "teamforge-mvp",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "node server.mjs",
+    "start": "node server.mjs",
+    "test": "node --test"
+  },
+  "dependencies": {
+    "@clerk/backend": "^2.28.0",
+    "@vercel/sandbox": "^3.9.1"
+  },
+  "overrides": {
+    "zod": "4.6.7"
+  },
+  "engines": {
+    "node": ">=20"
+  }
+}

@@ -1,3 +1,4 @@
+import { TeamChannels } from '@/components/teamforge/TeamChannels';
 import React from 'react';
 import { Header } from './Header';
 import { Sidebar } from './Sidebar';
@@ -88,6 +89,7 @@ const LeftSidebar = React.memo<{ isMobile: boolean }>(({ isMobile }) => {
             topBar={<SidebarTopBar actionsSlotRef={setListControlsSlot} />}
             peek={peek}
         >
+            <TeamChannels />
             <SessionSidebar isVisible={isSidebarOpen || peek.state !== false} listControlsSlot={listControlsSlot} />
         </Sidebar>
     );

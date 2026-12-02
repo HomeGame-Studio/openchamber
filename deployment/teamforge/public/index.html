@@ -1,0 +1,70 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="theme-color" content="#0b0c0e" />
+    <title>Teamforge — build together</title>
+    <link rel="stylesheet" href="/styles.css" />
+    <link rel="stylesheet" href="/auth.css" />
+    <link rel="stylesheet" href="/functional.css" />
+  </head>
+  <body>
+    <div class="app-shell">
+      <aside class="sidebar" aria-label="Workspace navigation">
+        <div class="workspace-switcher">
+          <div class="workspace-mark">TF</div>
+          <div class="workspace-copy"><strong>Teamforge</strong><span id="workspace-subtitle">Private workspace</span></div>
+          <button class="icon-button" data-action="workspace-menu" aria-label="Workspace menu">⌄</button>
+        </div>
+        <div class="sidebar-action-row">
+          <button class="sidebar-action active" data-action="open-search"><span class="nav-glyph">⌕</span> Search <kbd>⌘ K</kbd></button>
+          <button class="sidebar-action" data-action="invite"><span class="nav-glyph">＋</span> Invite teammates</button>
+        </div>
+        <div class="section-label"><span>Channels</span><button class="tiny-button" data-action="new-channel">＋</button></div>
+        <nav class="channel-list" id="channel-list" aria-label="Channels"></nav>
+        <div class="section-label people-label"><span>Workspace</span></div>
+        <div class="presence-list empty-presence"><div class="empty-sidebar-copy">Your teammate list will appear here as people join.</div></div>
+        <div class="sidebar-footer"><div class="user-profile"><span class="avatar avatar-purple" id="user-avatar">YOU</span><div><strong id="user-name">You</strong><span id="user-status">Ready to build</span></div><button class="icon-button" data-action="settings">⋯</button></div></div>
+      </aside>
+
+      <main class="main-column">
+        <header class="channel-header">
+          <div class="channel-heading"><div class="hash-mark">#</div><div><h1 id="channel-title">general</h1><p id="channel-description">Team updates and announcements</p></div></div>
+          <div class="header-actions"><span class="connection-pill" id="connection-pill"><i></i> connecting</span><button class="outline-button" data-action="invite">Invite</button><button class="icon-button" data-action="channel-menu">⋯</button></div>
+        </header>
+
+        <div class="chat-scroll" id="chat-scroll">
+          <div class="day-divider"><span id="day-label">Today</span></div>
+          <div class="empty-chat" id="empty-chat"><div class="empty-chat-icon">#</div><h2 id="empty-chat-title">Start the conversation</h2><p id="empty-chat-copy">Send a message to your teammates or choose a model below to bring an agent into this channel.</p></div>
+          <div id="message-list"></div>
+          <div class="typing-indicator" id="typing-indicator" hidden><span class="avatar avatar-green agent-avatar">✦</span><div><span class="typing-dots"><i></i><i></i><i></i></span> Agent is thinking...</div></div>
+        </div>
+
+        <div class="composer-wrap"><div class="composer-tools"><button class="tool-button" data-action="add-attachment" title="Up to 3 files, 1 MB each. Everyone in this channel can download them.">＋ <span>Attach</span></button><input type="file" id="file-input" multiple hidden aria-label="Attach files" /><button class="tool-button" data-action="add-context">⌘ <span>Add context</span></button><span class="composer-hint">Tag <code>@claude</code>, <code>@gpt</code>, or <code>@provider/model</code></span></div><div class="pending-files" id="pending-files" hidden></div><div class="composer"><textarea id="message-input" rows="1" placeholder="Message #general" aria-label="Message"></textarea><div class="composer-bottom"><div class="composer-left"><button class="round-tool" data-action="mention" aria-label="Mention">@</button><button class="round-tool" data-action="command" aria-label="Command">/</button></div><div class="composer-right"><label class="model-select-label"><span class="model-dot purple-dot"></span><select id="model-select" aria-label="Choose model"></select></label><input class="custom-model-input" id="custom-model" aria-label="Custom provider/model" placeholder="provider/model" hidden /><button class="repo-run-button" data-action="run-agent" title="Run a coding agent in this channel's repository">Run in repo</button><button class="send-button" data-action="send-message" aria-label="Send chat message">↑</button></div></div></div><div class="composer-footer"><span><span class="green-status"></span> <span id="sync-status">Loading workspace</span></span><span>Enter to chat · @agent or Run in repo to edit code</span></div></div>
+      </main>
+
+      <aside class="context-panel" aria-label="Build context">
+        <div class="context-header"><div><span class="eyebrow">BUILD CONTEXT</span><h2>Chat & previews</h2></div><button class="icon-button" data-action="close-context">×</button></div>
+        <div class="project-progress"><div class="progress-label"><span>Current channel</span><strong id="context-channel">general</strong></div><div class="progress-track"><span id="progress-bar"></span></div><p id="context-copy">Choose a model, write a prompt, and send it to the room.</p></div>
+        <div class="context-section"><div class="section-title"><span>Agent run</span><span class="live-pill" id="agent-state"><i></i> idle</span></div><div class="agent-card" id="agent-card"><div class="agent-card-top"><span class="avatar avatar-green agent-avatar">✦</span><div><strong id="agent-label">No active run</strong><span id="agent-detail">The next request will appear here.</span></div></div><div class="agent-model muted-text" id="agent-model">Select a model below</div><div class="agent-task" id="agent-task">Your messages and responses are saved to this channel.</div></div></div>
+        <div class="context-section"><div class="section-title"><span>Repository</span><button type="button" class="repo-settings" id="repo-settings" data-action="repo-settings" hidden>Configure</button></div><div class="workspace-note"><strong id="repo-name">No repository connected</strong><span id="repo-context">The owner can connect one GitHub repository and instructions to this channel.</span></div></div>
+        <div class="context-section"><div class="section-title"><span>How this works</span></div><div class="how-it-works"><div><b>1</b><span>Pick a model or tag it with @claude, @gpt, or @provider/model.</span></div><div><b>2</b><span>Chat for answers and UI previews, or choose Run in repo for a coding task.</span></div><div><b>3</b><span>Repo runs work in isolated sandboxes and return a reviewable diff. They do not push or deploy.</span></div></div></div>
+        <div class="context-section"><div class="section-title"><span>Shared workspace</span></div><div class="workspace-note"><strong id="storage-label">Checking storage…</strong><span id="storage-copy">Messages load from the workspace store.</span></div></div>
+      </aside>
+    </div>
+    <div class="auth-gate" id="auth-gate">
+      <div class="auth-card">
+        <div class="workspace-mark auth-mark">TF</div>
+        <span class="eyebrow">PRIVATE WORKSPACE</span>
+        <h1>Welcome to Teamforge</h1>
+        <p>Sign in with the email your teammate invited.</p>
+        <div id="sign-in"></div>
+        <div class="auth-note">Only invited teammates can access this workspace.</div>
+      </div>
+    </div>
+    <div class="toast" id="toast" role="status" aria-live="polite"></div>
+    <div class="modal-backdrop" id="modal" hidden><div class="modal" role="dialog" aria-modal="true"><button class="modal-close" data-action="close-modal">×</button><span class="eyebrow">TEAMFORGE</span><h2 id="modal-title">Invite teammates</h2><p id="modal-copy">Invite teammates from Clerk, then they can sign in here.</p><div id="modal-content"></div><button class="primary-button" data-action="close-modal">Done</button></div></div>
+    <script src="/app.js" type="module"></script>
+  </body>
+</html>

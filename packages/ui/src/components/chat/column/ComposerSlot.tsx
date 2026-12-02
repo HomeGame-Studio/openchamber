@@ -1,3 +1,4 @@
+import { TeamComposer } from '@/components/teamforge/TeamComposer';
 import React from 'react';
 import { cn, formatDirectoryName } from '@/lib/utils';
 import { useI18n } from '@/lib/i18n';
@@ -214,12 +215,14 @@ export const ComposerSlot: React.FC<{
                 <ComposerRecordingSlotContext.Provider value={recordingSlot}>
                     <ComposerPromptReadOnlyContext.Provider value={promptReadOnly}>
                         <div className={promptReadOnly ? 'hidden' : 'contents'}>
+                            <TeamComposer key={currentSessionId ?? "draft"} sessionId={currentSessionId} directory={directory} onSent={scrollToBottomOnSend}>
                             <ChatInput
                                 active={active}
                                 scrollToBottom={scrollToBottomOnSend}
                                 scrollToLatest={resumeToLatestInstant}
                                 draftPresentationExiting={draftPresentationExiting}
                             />
+                            </TeamComposer>
                         </div>
                     </ComposerPromptReadOnlyContext.Provider>
                 </ComposerRecordingSlotContext.Provider>

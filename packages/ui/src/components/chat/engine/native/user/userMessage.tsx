@@ -97,7 +97,8 @@ export function createNativeUserMessage(initial: UserMessageInput, initialContex
     const status = el('span', 'sr-only', { role: 'status' });
     const popup = createMessagePopup(element);
     const body = createUserMessageBody(popup.show);
-    bubble.append(body.element);
+    const author = el('div', 'typography-meta font-medium text-muted-foreground mb-1');
+    bubble.append(author, body.element);
     width.append(bubble);
     shell.append(width);
 
@@ -130,6 +131,9 @@ export function createNativeUserMessage(initial: UserMessageInput, initialContex
     const firstCreatedAt = createdAtOf(initial);
 
     const syncWaiting = () => {
+        const name = z.string().safeParse(info?.metadata?.teamforgeAuthor).data;
+        author.hidden = !name;
+        syncText(author, name ?? '');
         const show = waiting && shown;
         syncClass(bubble, `px-5 py-3 shadow-none border ${show ? 'relative border-transparent' : 'border-primary/5'}`);
         syncAttribute(bubble, 'data-user-message-waiting', show ? '' : undefined);

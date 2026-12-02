@@ -1,0 +1,3 @@
+.auth-gate{position:fixed;inset:0;z-index:40;display:grid;place-items:center;padding:20px;background:radial-gradient(circle at 50% 30%,#211936 0%,#0b0c0e 54%)}
+.auth-card{width:min(420px,100%);background:#17191d;border:1px solid #3a3447;border-radius:16px;padding:31px 30px;text-align:center;box-shadow:0 25px 100px #000b}
+.auth-gate[hidden]{display:none}.auth-mark{margin:0 auto 18px}.auth-card h1{font-size:25px;letter-spacing:-.6px;margin:9px 0 7px}.auth-card>p{font-size:12px;color:#9299a5;margin:0 auto 20px;max-width:310px}.auth-note{font-size:10px;color:#6d7480;margin-top:16px}.auth-error{background:#371f25;border:1px solid #70404b;color:#f3b2be;border-radius:7px;padding:11px;font-size:11px}

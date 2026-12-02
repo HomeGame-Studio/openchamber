@@ -1,0 +1,10 @@
+{
+  "version": 2,
+  "buildCommand": "node scripts/install-gh.mjs",
+  "functions": { "server.mjs": { "maxDuration": 300, "includeFiles": "bin/gh" }, "api/chat.js": { "maxDuration": 300 }, "api/run.js": { "maxDuration": 300 }, "api/repo.js": { "maxDuration": 60 }, "api/github.js": { "maxDuration": 300, "includeFiles": "bin/gh" }, "api/attachment.js": { "maxDuration": 30 }, "api/collaboration.js": { "maxDuration": 600, "includeFiles": "lib/channel-gateway.mjs" } },
+  "routes": [
+    { "src": "/api/(.*)", "dest": "/api/$1" },
+    { "src": "/", "dest": "/public/index.html" },
+    { "src": "/(.*)", "dest": "/public/$1" }
+  ]
+}

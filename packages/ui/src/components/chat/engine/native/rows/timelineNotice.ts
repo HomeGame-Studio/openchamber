@@ -1,3 +1,4 @@
+import { teamMessage } from '@/lib/teamforge/message';
 import type { IconName } from '@/components/icon/icons';
 import { buttonVariants } from '@/components/ui/button-variants';
 import { readShellCompletion } from '@/lib/opencode/background-shell';
@@ -32,6 +33,8 @@ export function isNoticeEntry({ info }: ChatMessageEntry): boolean {
 }
 
 function readNotice(info: Message) {
+    const teammate = teamMessage(info);
+    if (teammate) return { kind: 'teammate' as const, ...teammate };
     const notice = readSessionNotice(info);
     if (notice) return { kind: 'session' as const, notice, part: sessionNoticePart(info, notice, info.id, 'before') };
     if (info.role === 'compaction') return { kind: 'compaction' as const, info };
@@ -136,6 +139,12 @@ export class TimelineNoticeView {
                 action: this.openAction(),
             });
             this.drawGroup(details, true, info.id);
+        } else if (data?.kind === 'teammate') {
+            this.group ??= el('div', 'py-3');
+            const author = el('div', 'typography-meta font-medium text-muted-foreground mb-1');
+            const text = el('div', 'whitespace-pre-wrap break-words text-foreground');
+            author.textContent = data.author; text.textContent = data.text;
+            syncChildren(this.group, [author, text]); syncChildren(this.column, [this.group]);
         } else if (data?.kind === 'session') {
             this.sessionNotice ??= createSessionNotice(data.part.id);
             this.sessionNotice.update(data.part, data.notice, context);

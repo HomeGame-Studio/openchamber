@@ -1,0 +1,38 @@
+// Run explicitly against a disposable Redis instance. No production store is touched.
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { execFile } from 'node:child_process';
+import { promisify } from 'node:util';
+import { randomUUID } from 'node:crypto';
+import { collaborationStore } from '../lib/collaboration-store.mjs';
+const exec = promisify(execFile);
+const command = async args => JSON.parse((await exec('redis-cli', ['--json', ...args.map(String)], { maxBuffer: 2000000 })).stdout);
+test('two users share history; channel permissions, invites, tickets, and concurrent writes are enforced', async () => {
+  const store = collaborationStore(command, `test:${randomUUID()}:`);
+  const owner = { id: 'owner', owner: true, name: 'Owner' };
+  const alice = { id: 'alice', owner: false, name: 'Alice', email: 'alice@example.com' };
+  const bob = { id: 'bob', owner: false, name: 'Bob', email: 'bob@example.com' };
+  const first = await store.create(owner, { name: 'first' }); const second = await store.create(owner, { name: 'second' });
+  await assert.rejects(store.channel(alice, first.id), { status: 404 });
+  const invite = await store.invite(owner, first.id, alice.email);
+  await assert.rejects(store.accept(bob, invite), { status: 403 });
+  await store.accept(alice, invite);
+  await assert.rejects(store.accept(alice, invite), { status: 410 });
+  assert.equal((await store.list(alice)).length, 1);
+  await assert.rejects(store.channel(alice, second.id), { status: 404 });
+  const input = { requestId: randomUUID(), content: 'Let us build together' };
+  const messages = await Promise.all(Array.from({ length: 8 }, () => store.post(alice, first.id, input)));
+  assert.equal(new Set(messages.map(row => row.id)).size, 1);
+  assert.equal((await store.messages(owner, first.id)).length, 1);
+  await assert.rejects(store.post(alice, first.id, { ...input, content: 'Changed' }), { status: 409 });
+  const ticket = await store.ticket(alice, first.id);
+  await assert.rejects(store.consume(second.id, ticket), { status: 401 });
+  assert.equal((await store.consume(first.id, ticket)).id, alice.id);
+  await assert.rejects(store.consume(first.id, ticket), { status: 401 });
+  const lock = await store.lock(first.id); assert.ok(lock); assert.equal(await store.lock(first.id), null);
+  await store.unlock(first.id, 'wrong'); assert.equal(await store.lock(first.id), null);
+  await store.unlock(first.id, lock); assert.ok(await store.lock(first.id));
+  await store.revoke(owner, first.id, alice.id);
+  await assert.rejects(store.messages(alice, first.id), { status: 404 });
+  assert.deepEqual(await store.list(alice), []);
+});

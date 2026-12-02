@@ -1,3 +1,4 @@
+import { teamMessage } from '@/lib/teamforge/message';
 import type { Message } from '@/lib/opencode/model';
 import { readDispatchedSessionResult } from '@/lib/opencode/dispatched-session';
 import { readWorkflowReport } from '@/lib/workflows/report';
@@ -22,7 +23,8 @@ export const isTimelineNoticeRole = (role: Message['role']): boolean => NOTICE_R
 export const isSkippedTimelineRole = (role: Message['role']): boolean => SKIPPED_ROLES.has(role);
 
 export const isBackgroundReportEntry = (message: Message): boolean =>
-    readSubagentRun(message) !== undefined
+    teamMessage(message) !== undefined
+    || readSubagentRun(message) !== undefined
     || readDispatchedSessionResult(message) !== undefined
     || readWorkflowReport(message) !== undefined
     || readShareAnswer(message) !== undefined;
