@@ -26,6 +26,8 @@ function fixture(t, flags, ownerByEmail = false, { action = 'github-publish', ac
     }
   });
   const commands = [];
+  // Every test has its own Redis boundary, including identity cache and leases.
+  const identityCache = new Map();
   const clerkUsers = [];
   const clerkSessions = [];
   const clerkRequests = [];
@@ -39,6 +41,14 @@ function fixture(t, flags, ownerByEmail = false, { action = 'github-publish', ac
       commands.push(command);
       let result;
       if (command[0] === 'EVAL' && command[3] === 'teamforge:v2:storage-mode') result = 'redis';
+      else if (command[0] === 'GET' && command[1].startsWith('teamforge:v2:identity:')) result = identityCache.get(command[1]) ?? null;
+      else if (command[0] === 'SET' && command[1].startsWith('teamforge:v2:identity:')) {
+        result = command.includes('NX') && identityCache.has(command[1]) ? null : 'OK';
+        if (result) identityCache.set(command[1], command[2]);
+      }
+      else if (command[0] === 'EVAL' && command[3].startsWith('teamforge:v2:identity:')) {
+        result = identityCache.get(command[3]) === command[4] ? Number(identityCache.delete(command[3])) : 0;
+      }
       else if (command[0] === 'ZREM') result = 1;
       else if (command[0] === 'GET' && command[1] === `teamforge:v2:runtime:${channel.id}`) result = JSON.stringify({ secretHash: digest(credential) });
       else if (command[0] === 'GET' && command[1] === `teamforge:v2:session:${digest(token)}`) result = JSON.stringify({ actor: cachedActor, channel: channel.id });

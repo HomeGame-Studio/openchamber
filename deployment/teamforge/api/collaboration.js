@@ -1,7 +1,8 @@
+import { cachedRuntimeActor } from '../lib/runtime-identity.mjs';
 import { channelChats } from '../lib/channel-chats.mjs';
 import { setChannelRepository, boundPublishInput } from '../lib/channel-repository.mjs';
 import { createClerkClient } from '@clerk/backend';
-import { actorFor, assertRoleTarget, runtimeActor } from '../lib/collaboration-actor.mjs';
+import { actorFor, assertRoleTarget } from '../lib/collaboration-actor.mjs';
 import { requireAuth } from '../lib/auth.mjs';
 import { acquireCollaborationStore, requireCollaborationStorage, CollaborationError, digest, secret } from '../lib/collaboration-store.mjs';
 import { openChannelRuntime } from '../lib/channel-runtime.mjs';
@@ -50,7 +51,7 @@ export default async function handler(req, res) {
       if (['exchange', 'authorize', 'workspace', 'manage-chats'].includes(action) && body.protocol !== 2) throw new CollaborationError('Reopen this workspace from Back to channels to install the latest permissions.', 503);
       if (action === 'exchange') {
         const identity = await store.consume(id, body.token);
-        const actor = await runtimeActor(identity);
+        const actor = await cachedRuntimeActor(identity);
         await store.channel(actor, id);
         const token = secret();
         await store.write(`session:${digest(token)}`, { actor, channel: id }, 'EX', 28800);
@@ -58,7 +59,7 @@ export default async function handler(req, res) {
       }
       const session = await store.read(`session:${digest(body.token || '')}`);
       if (!session || session.channel !== id) throw new CollaborationError('Session expired.', 401);
-      const actor = await runtimeActor(session.actor);
+      const actor = await cachedRuntimeActor(session.actor);
       const channel = await store.channel(actor, id);
       if (action === 'manage-chats') { await store.requireAdmin(actor); return res.status(200).json({ ok: true }); }
       if (action === 'runtime-skills') return res.status(200).json({ skills: await store.skills(actor, id) });

@@ -81,8 +81,10 @@ coding agents or terminals from their own channel's native runtime/files.
 The [end-to-end test guide](STRESS-TEST.md) includes concurrent use, permissions,
 GitHub, files, skills, idle recovery, removal, restoration and chat deletion.
 
-Workspace cookies are bound to the Clerk session that opened them. Every gateway
-authorization rechecks the account, originating sign-in, and current membership.
+Workspace cookies are bound to the Clerk session that opened them. Account and originating sign-in checks are shared across gateways for at most
+10 seconds to stay within identity-provider rate limits. Current channel
+membership and admin roles are checked on every request.
 Banned, locked, deleted, signed-out or revoked accounts lose access; existing
-streams recheck authorization periodically. Workspaces opened before session
+streams recheck authorization periodically, so revocation reaches an existing
+stream within the next authorization interval after that short cache expires. Workspaces opened before session
 binding was added must reopen once from Back to channels. Chats and files remain.
