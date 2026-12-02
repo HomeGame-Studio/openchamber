@@ -92,3 +92,11 @@ test('an active verified owner still reaches publish admission', async t => {
   assert.equal(f.commands.filter(command => command[0] === 'SET').length, 1);
   assert.equal(f.commands.filter(command => command[0] === 'ZREM').length, 1);
 });
+
+for (const flag of ['banned', 'locked']) test(`role changes allow ${flag} targets but preserve immutable ownership`, async t => {
+  fixture(t, { [flag]: true }, true);
+  const { assertRoleTarget } = await import('../lib/collaboration-actor.mjs');
+  await assert.rejects(assertRoleTarget('user_owner_fixture'), { status: 403 });
+  process.env.TEAMFORGE_OWNER_EMAIL = 'different-owner@example.test';
+  await assertRoleTarget('user_owner_fixture');
+});

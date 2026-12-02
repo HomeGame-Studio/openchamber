@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { setChannelRepository, boundPublishInput, recoveredRepository } from '../lib/channel-repository.mjs';
+import { setChannelRepository, finishRepositorySwitch, boundPublishInput, recoveredRepository } from '../lib/channel-repository.mjs';
 
 test('recovery accepts the same normalized request and rejects different repository or context', () => {
   const channel = { name: 'room', repo: 'HomeGame-Studio/b', context: 'Build B' };
@@ -17,6 +17,7 @@ function fixture() {
   const events = []; const locations = new Map([['chat', '/vercel/sandbox'], ['child', '/vercel/sandbox']]);
   let held = false; let renew = true; let failNative = false; let ambiguous = false;
   const store = {
+    async requireAdmin(actor) { if (!actor.owner) throw Object.assign(Error('Only admins'), {status:403}); },
     async channel() { return structuredClone(channel); }, async read() { return structuredClone(runtime); },
     async write(key, value) { runtime = structuredClone(value); },
     async lock() { if (held) return null; held = true; return 'lease'; }, async renew() { return renew; }, async unlock() { held = false; },
@@ -30,6 +31,7 @@ function fixture() {
     },
   };
   const dependencies = {
+    async actorFor(id) { return { id, owner: id === 'owner' }; },
     async authorize(repo) { events.push(['authorize', repo]); return { password: 'not-exposed' }; },
     async getSandbox() { return { async extendTimeout() {} }; },
     async checkout(sandbox, repo, auth, options) { events.push(['checkout', repo, options.directory]); return options.directory || '/home/builder/teamforge-repositories/' + repo.split('/')[1]; },
@@ -102,4 +104,17 @@ test('publishing from an earlier checkout is rejected even when repositories sha
   assert.throws(() => boundPublishInput({ repo: 'HomeGame-Studio/b' }, { repository: 'HomeGame-Studio/a', baseSha: '1'.repeat(40) }), { status: 409 });
   assert.throws(() => boundPublishInput({ repo: 'HomeGame-Studio/b' }, { baseSha: '1'.repeat(40) }), { status: 409 });
   assert.deepEqual(boundPublishInput({ repo: 'HomeGame-Studio/b' }, { repository: 'HomeGame-Studio/b', branch: 'teamforge/change' }), { branch: 'teamforge/change' });
+});
+
+
+test('recovery rechecks the initiating admin before moving files or committing', async () => {
+  const f = fixture(); f.interrupt();
+  await assert.rejects(setChannelRepository(f.store, owner, 'room', input, f.dependencies));
+  f.resume(); const previousEvents = f.events.length;
+  await assert.rejects(finishRepositorySwitch(f.store, f.channel(), f.runtime(), {}, { async check() {} }, f.dependencies.native, {}, async id => ({ id, owner: false })), { status: 403 });
+  assert.equal(f.events.length, previousEvents);
+  assert.ok(f.runtime().repositorySwitch);
+  assert.equal(f.channel().repo, input.expectedRepo);
+  await setChannelRepository(f.store, owner, 'room', input, f.dependencies);
+  assert.equal(f.channel().repo, input.repo);
 });

@@ -195,3 +195,15 @@ test('private clones lose their URL credentials and credential helpers before ag
   assert.doesNotMatch(config, /test-secret|credential|extraheader|password/);
   assert.equal(git(['remote', 'get-url', 'origin']).toString().trim(), 'https://github.com/HomeGame-Studio/example.git');
 });
+
+test('deferred repository recovery restarts a stopped native server and preserves the pending operation', async () => {
+  const { recoverRuntimeRepository } = await import('../lib/channel-runtime.mjs');
+  const calls = [];
+  const sandbox = {
+    async runCommand() { calls.push('health'); return { exitCode: 1 }; },
+    asUser(user) { assert.equal(user, 'builder'); return { async runCommand(command) { assert.ok(command.args.includes('serve')); calls.push('start'); return { exitCode: 0 }; } }; },
+  };
+  const channel = { id: 'room' }; const record = { repositorySwitch: { actorId: 'demoted', repo: 'HomeGame-Studio/new' } };
+  const result = await recoverRuntimeRepository({}, channel, record, sandbox, {}, { deferRepositoryRecovery: true });
+  assert.deepEqual(calls, ['health', 'start']); assert.equal(result.record, record); assert.equal(result.channel, channel);
+});

@@ -1,9 +1,9 @@
 
 ### Channel repositories
 
-On `collaborate.html`, the workspace owner uses **Repository** beside **Members** to connect or change a channel’s GitHub repository and context. **Connect GitHub / manage account** is also available in the sidebar. The same repository may be connected to multiple channels; each channel has an independent checkout and membership list. Private repositories use the owner’s existing GitHub authorization flow.
+On `collaborate.html`, workspace owners and admins use **Repository** beside **Members** to connect or change a channel’s GitHub repository and context. **Connect GitHub / manage account** is also available in the sidebar. The same repository may be connected to multiple channels; each channel has an independent checkout and membership list. Private repositories use the configuring admin’s own GitHub authorization. Saving a channel replaces its connection owner with the signed-in admin; other channels retain their bindings.
 
-Switching preserves the channel’s native conversation and pending attachments. Each repository keeps a separate checkout, including uncommitted files; switching back reuses and validates it. Previously downloaded repository content remains available to that channel’s members. Switching is not an access-revocation mechanism. Active work prevents switching. A durable operation marker blocks new workspace work and publishing until the move and the channel/runtime transaction complete; interrupted switches resume from Repository settings or Open workspace. Executable OpenCode configuration requires explicit owner trust approval for its current fingerprint.
+Switching preserves the channel’s native conversation and pending attachments. Each repository keeps a separate checkout, including uncommitted files; switching back reuses and validates it. Previously downloaded repository content remains available to that channel’s members. Switching is not an access-revocation mechanism. Active work prevents switching. A durable operation marker blocks new workspace work and publishing until the move and the channel/runtime transaction complete; interrupted switches resume from Repository settings or Open workspace. Executable OpenCode configuration requires explicit admin trust approval for its current fingerprint.
 
 GitHub publishing includes the checkout’s actual origin repository. The portal compares it with the channel binding under the same channel lock before contacting GitHub, preventing retained checkout A from publishing into newly selected repository B.
 
@@ -35,3 +35,29 @@ with a four-second refresh deadline. A new sandbox rebuilds
 the files from PostgreSQL. Stock desktop, VS Code, and Capacitor flows are
 unchanged; this feature is for the authenticated HomeGame web workspace,
 including its mobile layout.
+
+
+# Workspace permissions
+
+**Members** shows each teammate’s workspace role. Owners and admins can promote
+or demote other members and remove their access to the selected channel. The
+owner cannot be demoted or removed; users cannot change their own role.
+Invitations initially grant Member access to one channel. Admin is a workspace
+role, but it does not expose other private channels. Admins may create channels
+(the creator automatically joins), invite members, and configure repositories
+only in channels they can access. Owners retain access to every channel.
+
+Roles are stored in `tf_members.role`. Apply the additive SQL schema before
+releasing this version. Server authorization reads current roles and serializes
+role changes with privileged database writes. Client flags do not grant rights.
+GitHub credentials remain encrypted per user; cloning and publishing check the
+bound connector’s current admin role and channel membership. Removing or demoting
+a connector disables future privileged use of their connection; another admin
+can save the repository with their own account. Existing checked-out files are
+still shared with channel members. Any user can disconnect their own GitHub
+credential, including after demotion. Only admins can start a new connection.
+
+For an interrupted repository switch whose initiator lost access, a current
+admin can submit the same destination and context in Repository settings to
+finish it using their own freshly validated connection. Normal automatic recovery
+never grants the previous initiator an owner bypass.

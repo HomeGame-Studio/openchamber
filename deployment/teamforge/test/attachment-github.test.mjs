@@ -91,3 +91,13 @@ test('GitHub App signs a short-lived JWT and creates a read-only repo token', as
     for (const [key, value] of Object.entries(old)) if (value === undefined) delete process.env[key]; else process.env[key] = value;
   }
 });
+
+test('personal-only private access never falls back to an organization installation', async t => {
+  const old = Object.fromEntries(['GITHUB_APP_ID', 'GITHUB_APP_PRIVATE_KEY', 'GITHUB_APP_SLUG'].map(key => [key, process.env[key]]));
+  Object.assign(process.env, { GITHUB_APP_ID: 'fixture', GITHUB_APP_PRIVATE_KEY: 'fixture-unused', GITHUB_APP_SLUG: 'fixture' });
+  t.after(() => { for (const [key, value] of Object.entries(old)) if (value === undefined) delete process.env[key]; else process.env[key] = value; });
+  const calls = [];
+  t.mock.method(globalThis, 'fetch', async url => { calls.push(url); return new Response('{}', { status: 404 }); });
+  await assert.rejects(repoCloneAuth('HomeGame-Studio/private', 'admin-without-account', { personalOnly: true }), { code: 'github_authorization_required' });
+  assert.deepEqual(calls, ['https://api.github.com/repos/HomeGame-Studio/private']);
+});

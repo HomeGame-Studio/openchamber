@@ -1,3 +1,4 @@
+import { actorFor } from './collaboration-actor.mjs';
 import { randomUUID } from 'node:crypto';
 import { Sandbox } from '@vercel/sandbox';
 import { CollaborationError, validateChannel } from './collaboration-types.mjs';
@@ -29,9 +30,12 @@ export function channelLease(store, id, token) {
 
 // An interrupted operation is resumed, never rolled back after an ambiguous commit.
 // While the durable marker exists, portal authorization refuses new workspace work.
-export async function finishRepositorySwitch(store, channel, record, sandbox, lease, native = repositorySession, trustApprovals = {}) {
+export async function finishRepositorySwitch(store, channel, record, sandbox, lease, native = repositorySession, trustApprovals = {}, resolveActor = actorFor) {
   const pending = record.repositorySwitch;
   if (!pending) return { channel, record };
+  const actor = await resolveActor(pending.actorId);
+  await store.requireAdmin(actor);
+  await store.channel(actor, channel.id);
   await lease.check();
   if (channel.repo !== pending.previousRepo) throw new CollaborationError('Repository state needs recovery. No files have been removed.', 409);
   await native(sandbox, { action: 'inspect', directory: pending.previousDirectory, destination: pending.directory, trustApprovals, recover: true });
@@ -39,7 +43,6 @@ export async function finishRepositorySwitch(store, channel, record, sandbox, le
   await lease.check();
   const next = { ...record, directory: pending.directory, repoPaths: { ...record.repoPaths, [pending.previousRepo.toLowerCase()]: pending.previousDirectory, [pending.repo.toLowerCase()]: pending.directory }, updatedAt: Date.now() };
   delete next.repositorySwitch;
-  const actor = { id: pending.actorId, owner: true };
   try {
     channel = await store.setRepository(actor, channel.id, pending, pending.previousRepo, next, pending.id);
   } catch (error) {
@@ -52,14 +55,14 @@ export async function finishRepositorySwitch(store, channel, record, sandbox, le
 }
 
 export async function setChannelRepository(store, actor, id, input, dependencies = {}) {
-  if (!actor.owner) throw new CollaborationError('Only the workspace owner can change repositories.', 403);
+  await store.requireAdmin(actor);
   let repo;
   try { repo = validateRepoBinding({ repo: input.repo }).repo; } catch (error) { throw new CollaborationError(error.message); }
   const channel = await store.channel(actor, id);
   const { context } = validateChannel({ name: channel.name, context: input.context });
   if (channel.repo !== input.expectedRepo) throw new CollaborationError('This channel changed. Reload its repository settings.', 409);
   // Validate access even when reusing a previously checked-out repository.
-  const auth = await (dependencies.authorize || repoCloneAuth)(repo, actor.id);
+  const auth = await (dependencies.authorize || repoCloneAuth)(repo, actor.id, { personalOnly: !actor.owner });
   const lock = await store.lock(id);
   if (!lock) throw new CollaborationError('Another channel operation is running. Retry shortly.', 409);
   const lease = channelLease(store, id, lock);
@@ -74,7 +77,13 @@ export async function setChannelRepository(store, actor, id, input, dependencies
     if (!record.quietRepositoryMove) throw new CollaborationError('Open this workspace once to install repository switching, then save its repository again.', 409);
     const native = dependencies.native || repositorySession;
     if (record.repositorySwitch) {
-      ({ channel: current, record } = await finishRepositorySwitch(store, current, record, sandbox, lease, native, input.trustApprovals));
+      // Another current admin may explicitly finish an interrupted switch using
+      // their own freshly validated GitHub connection, never the demoted user's.
+      recoveredRepository({ ...current, ...record.repositorySwitch }, input);
+      await store.requireAdmin(actor);
+      record = { ...record, repositorySwitch: { ...record.repositorySwitch, actorId: actor.id } };
+      await store.write(`runtime:${id}`, record);
+      ({ channel: current, record } = await finishRepositorySwitch(store, current, record, sandbox, lease, native, input.trustApprovals, dependencies.actorFor));
       if (current.repo === repo && current.context === context) return current;
       throw new CollaborationError('The previous switch finished. Reload repository settings before making another change.', 409);
     }
@@ -86,7 +95,7 @@ export async function setChannelRepository(store, actor, id, input, dependencies
     await lease.check();
     record = { ...record, repositorySwitch: { id: randomUUID(), previousRepo: current.repo, previousDirectory, directory, repo, context, sessions, actorId: actor.id, startedAt: Date.now() } };
     await store.write(`runtime:${id}`, record);
-    return (await finishRepositorySwitch(store, current, record, sandbox, lease, native, input.trustApprovals)).channel;
+    return (await finishRepositorySwitch(store, current, record, sandbox, lease, native, input.trustApprovals, dependencies.actorFor)).channel;
   } finally {
     if (sandbox) await (dependencies.native || repositorySession)(sandbox, { action: 'unpause' }).catch(() => {});
     lease.close();

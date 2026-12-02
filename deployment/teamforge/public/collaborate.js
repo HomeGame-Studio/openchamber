@@ -1,7 +1,9 @@
+import { channelMembersDialog } from './collaborate-members.js';
 import { githubConnection } from './collaborate-github.js';
 import { channelSkillsDialog } from './collaborate-skills.js';
 const $ = selector => document.querySelector(selector);
 export const state = { clerk: null, actor: null, channels: [], channel: null, poll: null, opening: false, messages: '' };
+const canManage = () => Boolean(state.actor?.owner || state.actor?.admin);
 const escape = value => String(value).replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;').replaceAll('"', '&quot;').replaceAll("'", '&#39;');
 function notice(message, error = false) { $('#notice').textContent = message; $('#notice').className = error ? 'error' : ''; $('#notice').hidden = !message; }
 async function api(action, data = {}, method = 'POST') {
@@ -18,7 +20,7 @@ async function api(action, data = {}, method = 'POST') {
   return result;
 }
 let githubPanel;
-function dialog(title, content) { githubPanel?.close(); githubPanel = undefined; $('#dialog-title').textContent = title; $('#dialog-content').innerHTML = content; $('#dialog').showModal(); }
+function dialog(title, content) { $('#dialog-content').onclick = null; $('#dialog-content').onchange = null; githubPanel?.close(); githubPanel = undefined; $('#dialog-title').textContent = title; $('#dialog-content').innerHTML = content; $('#dialog').showModal(); }
 function renderChannels() {
   $('#channels').innerHTML = state.channels.map(channel => `<button data-channel="${channel.id}" class="${channel.id === state.channel?.id ? 'active' : ''}">${escape(channel.name)}</button>`).join('');
   $('#mobile-channels').innerHTML = '<option value="">Choose a channel</option>' + state.channels.map(channel => `<option value="${channel.id}">${escape(channel.name)}</option>`).join('');
@@ -33,7 +35,7 @@ async function selectChannel(id) {
   $('#empty-copy').textContent = channel.context || 'Open the workspace to chat with agents, edit files, and review changes together.';
   $('#workspace').hidden = true; $('#empty').hidden = false;
   $('#empty-create').hidden = true; $('#open-workspace').disabled = false; $('#members').disabled = false;
-  $('#invite').hidden = !state.actor.owner; $('#repository').hidden = !state.actor.owner;
+  $('#invite').hidden = !canManage(); $('#repository').hidden = !canManage();
   $('#skills').disabled = false;
   $('#messages').textContent = 'Loading messages…';
   await refreshMessages(id);
@@ -84,8 +86,8 @@ function createChannel() {
 }
 function repositorySettings() {
   const channel = state.channel;
-  if (!channel || !state.actor.owner) return;
-  dialog(`Repository for #${channel.name}`, `<div class="github-connection" id="github-connection"></div><p>Each channel has its own checkout. Multiple channels can use the same GitHub repository.</p><form id="repository-form"><label>GitHub repository<input name="repo" required placeholder="https://github.com/HomeGame-Studio/repository" value="${escape(channel.repo)}"></label><label>Repository context<textarea name="context" rows="4" maxlength="16000">${escape(channel.context || '')}</textarea></label><p class="muted">Switching keeps this channel’s conversation and saves each repository’s files separately. Switch back to continue earlier work. Wait for active agents to finish before switching.</p><p id="repository-error" class="error" role="alert"></p><button class="primary">Save repository</button></form>`);
+  if (!channel || !canManage()) return;
+  dialog(`Repository for #${channel.name}`, `<div class="github-connection" id="github-connection"></div><p>${channel.githubUserId === state.actor.id ? "This channel uses your GitHub connection." : "This channel was configured by another admin."}</p><p>Each channel has its own checkout. Multiple channels can use the same GitHub repository. Saving uses your GitHub connection for this channel, replacing its previous connection. Other channels keep their own connections.</p><form id="repository-form"><label>GitHub repository<input name="repo" required placeholder="https://github.com/HomeGame-Studio/repository" value="${escape(channel.repo)}"></label><label>Repository context<textarea name="context" rows="4" maxlength="16000">${escape(channel.context || '')}</textarea></label><p class="muted">Switching keeps this channel’s conversation and saves each repository’s files separately. Switch back to continue earlier work. Wait for active agents to finish before switching.</p><p id="repository-error" class="error" role="alert"></p><button class="primary">Save repository</button></form>`);
   let retrySave = false; const trustApprovals = {};
   githubPanel = githubConnection($('#github-connection'), () => state.clerk.session?.getToken(), () => { if (retrySave) { retrySave = false; $('#repository-form')?.requestSubmit(); } });
   $('#repository-form').onsubmit = async event => {
@@ -131,12 +133,7 @@ $('#invite').onclick = () => {
     finally { button.disabled = false; }
   };
 };
-$('#members').onclick = async () => {
-  const id = state.channel.id; dialog('Channel members', '<p>Loading members…</p>');
-  try { const { members } = await api('members', { channel: id }, 'GET'); $('#dialog-content').innerHTML = '<p>The workspace owner can access every channel.</p>' + members.map(member => `<div class="member"><span>${escape(member.name)}</span>${state.actor.owner ? `<button data-remove="${escape(member.id)}">Remove</button>` : ''}</div>`).join('');
-    $('#dialog-content').onclick = async event => { const button = event.target.closest('[data-remove]'); if (!button) return; button.disabled = true; try { await api('revoke', { channel: id, member: button.dataset.remove }); button.parentElement.remove(); } catch (error) { notice(error.message, true); button.disabled = false; } };
-  } catch (error) { $('#dialog-content').textContent = error.message; }
-};
+$('#members').onclick = () => channelMembersDialog({ channel: state.channel, actor: state.actor, api, dialog, container: $('#dialog-content') });
 async function boot() {
   try {
     const config = await (await fetch('/api/config')).json();
@@ -150,7 +147,7 @@ async function boot() {
     const invite = new URL(location.href).searchParams.get('invite');
     if (invite) { const accepted = await api('accept', { token: invite }); if (!state.channels.some(row => row.id === accepted.channel.id)) state.channels.push(accepted.channel); history.replaceState({}, '', '/collaborate.html'); }
     $('#auth').hidden = true; $('#app').hidden = false; $('#user').textContent = state.actor.name;
-    $('#github-account').hidden = !state.actor.owner; $('#add-channel').hidden = !state.actor.owner; $('#empty-create').hidden = !state.actor.owner;
+    $('#github-account').hidden = false; $('#add-channel').hidden = !canManage(); $('#empty-create').hidden = !canManage();
     renderChannels(); if (state.channels.length) {
       const query = new URL(location.href).searchParams;
       const selected = state.channels.find(row => row.id === query.get('channel')) || state.channels[0];
@@ -158,7 +155,7 @@ async function boot() {
       if (query.get('skills') === '1') await openSkills();
       if (query.get('open') === '1') await launch();
     }
-    else if (!state.actor.owner) $('#empty-copy').textContent = 'Ask the workspace owner for a channel invitation.';
+    else if (!canManage()) $('#empty-copy').textContent = 'Ask a workspace admin for a channel invitation.';
   } catch (error) { $('#sign-in').textContent = error.message; notice(error.message, true); }
 }
 boot();

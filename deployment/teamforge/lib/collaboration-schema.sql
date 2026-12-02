@@ -13,6 +13,8 @@ CREATE TABLE IF NOT EXISTS tf_members (
   email text
 );
 
+ALTER TABLE tf_members ADD COLUMN IF NOT EXISTS role text NOT NULL DEFAULT 'member' CHECK (role IN ('admin', 'member'));
+
 CREATE TABLE IF NOT EXISTS tf_memberships (
   channel_id text NOT NULL REFERENCES tf_channels(id) ON DELETE CASCADE,
   user_id text NOT NULL REFERENCES tf_members(id) ON DELETE CASCADE,

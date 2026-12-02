@@ -64,3 +64,21 @@ test('revocation cannot delete a replacement connection saved while GitHub respo
     assert.equal((await getGithubConnection('reconnecting-owner')).token, 'replacement-test-token');
   } finally { globalThis.fetch = oldFetch; }
 });
+
+
+test('two admins use independent GitHub credentials for the same or different repositories', async t => {
+  process.env.GITHUB_CONNECTION_SECRET = randomBytes(32).toString('base64');
+  const accounts = { 'Bearer alice-test-token': 'HomeGame-Studio/shared', 'Bearer bob-test-token': 'HomeGame-Studio/shared' };
+  t.mock.method(globalThis, 'fetch', async (url, options) => {
+    const repo = accounts[options.headers.authorization];
+    return repo ? Response.json({ full_name: repo, private: true }) : new Response('{}', { status: 404 });
+  });
+  await saveGithubConnection('admin-alice', { token: 'alice-test-token', login: 'alice' });
+  await saveGithubConnection('admin-bob', { token: 'bob-test-token', login: 'bob' });
+  assert.equal((await repoCloneAuth('HomeGame-Studio/shared', 'admin-alice')).password, 'alice-test-token');
+  assert.equal((await repoCloneAuth('HomeGame-Studio/shared', 'admin-bob')).password, 'bob-test-token');
+  await deleteGithubConnection('admin-alice');
+  await assert.rejects(repoCloneAuth('HomeGame-Studio/shared', 'admin-alice'), { code: 'github_authorization_required' });
+  assert.equal((await repoCloneAuth('HomeGame-Studio/shared', 'admin-bob')).password, 'bob-test-token');
+  await deleteGithubConnection('admin-bob');
+});

@@ -59,7 +59,7 @@ export async function orgInstallation(owner = process.env.TEAMFORGE_ALLOWED_REPO
   return installation?.account?.login?.toLowerCase() === owner.toLowerCase() ? installation : null;
 }
 
-export async function repoCloneAuth(repo, userId) {
+export async function repoCloneAuth(repo, userId, { personalOnly = false } = {}) {
   const [owner, name] = repo.split('/');
   const allowedOwner = process.env.TEAMFORGE_ALLOWED_REPO_OWNER || 'HomeGame-Studio';
   if (!owner || !name || owner.toLowerCase() !== allowedOwner.toLowerCase() || !/^[A-Za-z0-9_.-]{1,100}$/.test(name)) throw new Error('Repository is outside the allowed organization.');
@@ -79,7 +79,7 @@ export async function repoCloneAuth(repo, userId) {
     if (!accessible || accessible.full_name?.toLowerCase() !== repo.toLowerCase()) throw new Error(`Your connected GitHub account (${connection.login}) cannot access this repository. Check the link and your repository permissions.`);
     return { username: 'x-access-token', password: connection.token };
   }
-  if (!githubAppConfigured()) throw authorizationRequired('Connect your GitHub account to open this private repository.');
+  if (personalOnly || !githubAppConfigured()) throw authorizationRequired('Connect your GitHub account to open this private repository.');
   const installation = await orgInstallation(owner);
   if (!installation) throw authorizationRequired('Authorize the Teamforge GitHub App for this organization to use a private repository.');
   let result;

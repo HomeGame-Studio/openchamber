@@ -17,10 +17,11 @@ export function githubConnection(container, getToken, onConnected = () => {}) {
     try {
       const state = await (await request()).json();
       if (controller.signal.aborted) return;
-      text(state.connected ? `GitHub connected${state.login ? ' as ' + state.login : ''}. This connection can be used by all your channels.` : 'Connect GitHub to use repositories your account can access.');
+      text(state.connected ? `GitHub connected${state.login ? ' as ' + state.login : ''}. Channels you configure use this account. Disconnecting stops their GitHub access.` : 'Connect GitHub to use repositories your account can access.');
       if (state.connected) button('Disconnect GitHub', async () => {
         try { await request('DELETE'); await refresh(); } catch (error) { if (!controller.signal.aborted) text(error.message); }
       });
+      else if (state.canConnect === false) text('Only workspace admins can connect GitHub. Ask an admin to promote you from Members.');
       else if (state.method === 'cli') button('Connect GitHub', start);
       else if (state.installUrl) {
         const url = new URL(state.installUrl);

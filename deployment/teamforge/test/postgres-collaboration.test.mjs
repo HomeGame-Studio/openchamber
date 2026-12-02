@@ -106,7 +106,7 @@ test('Postgres collaboration contracts', { skip: !process.env.TEAMFORGE_TEST_DAT
     assert.equal(results.filter(row => row.status === 'fulfilled').length, 1);
     assert.ok(results.some(row => row.status === 'rejected' && status(410)(row.reason)));
     assert.deepEqual(await store.channel(alice, channel.id), channel);
-    assert.deepEqual(await store.members(alice, channel.id), [{ id: alice.id, name: alice.name, email: alice.email }]);
+    assert.deepEqual(await store.members(alice, channel.id), [{ id: alice.id, name: alice.name, email: alice.email, role: 'member' }]);
     assert.deepEqual(await store.list(alice), [channel]);
     await assert.rejects(store.accept(alice, 'not-a-token'), status(410));
     const expired = await store.invite(owner, channel.id, bob.email);
@@ -147,7 +147,7 @@ test('Postgres collaboration contracts', { skip: !process.env.TEAMFORGE_TEST_DAT
     assert.ok(!(await store.list(alice)).some(row => row.id === channel.id));
     await store.revoke(owner, channel.id, alice.id);
     await join(channel, { ...alice, name: 'Updated Alice' });
-    assert.deepEqual(await store.members(owner, channel.id), [{ id: alice.id, name: 'Updated Alice', email: alice.email }]);
+    assert.deepEqual(await store.members(owner, channel.id), [{ id: alice.id, name: 'Updated Alice', email: alice.email, role: 'member' }]);
   });
 
   await t.test('concurrent requests deduplicate, conflict on content and expire after 24 hours', async () => {
@@ -261,4 +261,50 @@ test('Postgres collaboration contracts', { skip: !process.env.TEAMFORGE_TEST_DAT
     await store.unlock(channel.id, 'test-lock');
     assert.deepEqual(ephemeral.calls.slice(-3), [['consume', channel.id, 'test-ticket'], ['lock', channel.id], ['unlock', channel.id, 'test-lock']]);
   });
+  await t.test('admins manage other roles and own GitHub bindings without expanding private channel access', async () => {
+    const shared = await create('admin-shared');
+    const hidden = await create('admin-hidden');
+    await join(shared, alice); await join(shared, bob);
+    await assert.rejects(store.setRole({ ...alice, admin: true }, shared.id, bob.id, 'admin'), status(403));
+    await store.setRole(owner, shared.id, alice.id, 'admin');
+    assert.equal(await store.role(alice), 'admin');
+    await store.setRole(alice, shared.id, bob.id, 'admin');
+    await join(shared, owner);
+    const oldOwner = process.env.TEAMFORGE_OWNER_USER_ID;
+    process.env.TEAMFORGE_OWNER_USER_ID = owner.id;
+    try {
+      await assert.rejects(store.setRole(alice, shared.id, owner.id, 'member'), status(403));
+      await assert.rejects(store.revoke(alice, shared.id, owner.id), status(403));
+      assert.equal((await store.members(alice, shared.id)).find(row => row.id === owner.id).role, 'owner');
+    } finally {
+      if (oldOwner === undefined) delete process.env.TEAMFORGE_OWNER_USER_ID;
+      else process.env.TEAMFORGE_OWNER_USER_ID = oldOwner;
+    }
+
+    await assert.rejects(store.setRole(alice, shared.id, alice.id, 'member'), status(403));
+    await assert.rejects(store.setRole(alice, shared.id, bob.id, 'owner'), status(400));
+    await assert.rejects(store.channel(alice, hidden.id), status(404));
+    await assert.rejects(store.invite(alice, hidden.id, bob.email), status(404));
+    const own = await store.create(alice, { name: 'alice-created', repo: 'HomeGame-Studio/a' });
+    assert.equal((await store.channel(alice, own.id)).githubUserId, alice.id);
+    await assert.rejects(store.channel(bob, own.id), status(404));
+    await store.setRepository(alice, shared.id, { repo: 'HomeGame-Studio/a' }, '');
+    await store.setRepository(bob, shared.id, { repo: 'HomeGame-Studio/b' }, 'HomeGame-Studio/a');
+    assert.equal((await store.channel(owner, shared.id)).githubUserId, bob.id);
+    assert.equal((await store.channel(owner, own.id)).githubUserId, alice.id);
+    await store.accept(bob, await store.invite(alice, own.id, bob.email));
+    assert.equal(await store.role(bob), 'admin');
+    await store.revoke(alice, shared.id, bob.id);
+    await assert.rejects(store.setRepository(bob, shared.id, { repo: 'HomeGame-Studio/c' }, 'HomeGame-Studio/b'), status(404));
+    await store.setRole(alice, own.id, bob.id, 'member');
+    const stale = { ...bob, admin: true };
+    await assert.rejects(store.requireAdmin(stale), status(403));
+    await assert.rejects(store.create(stale, { name: 'forbidden' }), status(403));
+    await assert.rejects(store.setRole(stale, own.id, alice.id, 'admin'), status(403));
+    await assert.rejects(store.invite(stale, own.id, alice.email), status(403));
+    await assert.rejects(store.revoke(stale, own.id, alice.id), status(403));
+    await store.setRole(owner, own.id, alice.id, 'member');
+    assert.equal((await store.channel(alice, own.id)).id, own.id);
+  });
+
 });

@@ -12,7 +12,7 @@ if (!vm.SourceTextModule) {
     assert.equal(run.status, 0, run.stdout + run.stderr);
   });
 } else {
-  test('owners connect and switch a selected channel repository without changing another channel', async t => {
+  test('admins connect and switch a selected channel repository without changing another channel', async t => {
     const window = new Window(); t.after(() => window.happyDOM.close());
     window.document.body.innerHTML = await readFile(new URL('../../../../../deployment/teamforge/public/collaborate.html', import.meta.url), 'utf8');
     const document = window.document; const calls = [];
@@ -28,9 +28,10 @@ if (!vm.SourceTextModule) {
     const page = new vm.SourceTextModule(await readFile(new URL('../../../../../deployment/teamforge/public/collaborate.js', import.meta.url), 'utf8'), { context });
     const github = new vm.SourceTextModule(await readFile(new URL('../../../../../deployment/teamforge/public/collaborate-github.js', import.meta.url), 'utf8'), { context });
     const skills = new vm.SourceTextModule(await readFile(new URL('../../../../../deployment/teamforge/public/collaborate-skills.js', import.meta.url), 'utf8'), { context });
-    await page.link(specifier => specifier === './collaborate-github.js' ? github : skills); await page.evaluate();
+    const members = new vm.SourceTextModule(await readFile(new URL('../../../../../deployment/teamforge/public/collaborate-members.js', import.meta.url), 'utf8'), { context });
+    await page.link(specifier => specifier === './collaborate-github.js' ? github : specifier === './collaborate-members.js' ? members : skills); await page.evaluate();
     const state = page.namespace.state;
-    state.actor = { owner: true }; state.clerk = { session: { getToken: async () => 'test-session' } };
+    state.actor = { id: 'admin', owner: false, admin: true }; state.clerk = { session: { getToken: async () => 'test-session' } };
     state.channels = [{ id: 'one', name: 'first', repo: 'HomeGame-Studio/shared', context: 'Existing context' }, { id: 'two', name: 'second', repo: 'HomeGame-Studio/shared' }];
     await document.querySelector('#mobile-channels').onchange({ target: { value: 'one' } });
     document.querySelector('#repository').click();

@@ -1,3 +1,4 @@
+import { actorFor } from './collaboration-actor.mjs';
 import { repositorySession } from './repository-session.mjs';
 import { channelLease, finishRepositorySwitch } from './channel-repository.mjs';
 import { Sandbox } from '@vercel/sandbox';
@@ -53,7 +54,7 @@ export async function ensureOpenChamber(sandbox) {
   if (probe.exitCode === 0) return;
   await checked(await sandbox.asUser('builder').runCommand({ cmd: '/opt/teamforge/current/node_modules/.bin/openchamber', args: ['serve', '--port', '3000', '--host', '127.0.0.1'], cwd: '/vercel/sandbox', env: { HOME: '/home/builder', OPENCHAMBER_RELAY_HOST: 'off', TEAMFORGE_QUIET_SESSION_MOVE: '1' }, timeoutMs: 60000 }), 'OpenChamber could not start.');
 }
-export async function openChannelRuntime(store, channel, portal, { trustApprovals = {} } = {}) {
+export async function openChannelRuntime(store, channel, portal, { trustApprovals = {}, deferRepositoryRecovery = false } = {}) {
   const lock = await store.lock(channel.id);
   if (!lock) throw new CollaborationError('This workspace is already starting. Please retry in a moment.', 409);
   const lease = channelLease(store, channel.id, lock);
@@ -69,7 +70,14 @@ export async function openChannelRuntime(store, channel, portal, { trustApproval
       await sandbox.extendTimeout(30 * 60 * 1000);
     } else {
       if (!process.env.AI_GATEWAY_API_KEY) throw new CollaborationError('Model access is not configured.', 503);
-      const cloneAuth = channel.repo ? await repoCloneAuth(channel.repo, channel.githubUserId) : null;
+      let personalOnly = false;
+      if (channel.repo) {
+        const connector = await actorFor(channel.githubUserId);
+        personalOnly = !connector.owner;
+        await store.requireAdmin(connector);
+        await store.channel(connector, channel.id);
+      }
+      const cloneAuth = channel.repo ? await repoCloneAuth(channel.repo, channel.githubUserId, { personalOnly }) : null;
       const options = {
         name: `tf-room-${channel.id}`, timeout: 60 * 60 * 1000, resources: { vcpus: 2 }, snapshotExpiration: 0,
       };
@@ -134,8 +142,7 @@ if [ "$version" != "$previous" ] || ! curl -fs --max-time 2 http://127.0.0.1:102
   printf '%s' "$version" >agent-broker-version
 fi`], timeoutMs: 10000 }), 'The GitHub publishing tool could not start.');
     if (record.repositorySwitch) {
-      await ensureOpenChamber(sandbox);
-      ({ channel, record } = await finishRepositorySwitch(store, channel, record, sandbox, lease, repositorySession, trustApprovals));
+      ({ channel, record } = await recoverRuntimeRepository(store, channel, record, sandbox, lease, { deferRepositoryRecovery, trustApprovals }));
     }
     await checked(await sandbox.asUser('builder').runCommand({ cmd: 'node', args: ['-e', builderContextScript, `Public HTTPS websites are available through your webfetch and websearch tools. Read linked documentation and search for current information when needed.
 GitHub publishing uses the connected channel repository. Keep credentials out of files, commands, logs, and messages. Do not run gh auth login or ask the user for a token.
@@ -167,6 +174,12 @@ For AI-generated or edited images, use the enabled openchamber_image tool and wa
     if (sandbox) await repositorySession(sandbox, { action: 'unpause' }).catch(() => {});
     lease.close(); await store.unlock(channel.id, lock);
   }
+}
+
+export async function recoverRuntimeRepository(store, channel, record, sandbox, lease, { deferRepositoryRecovery = false, trustApprovals = {} } = {}) {
+  await ensureOpenChamber(sandbox);
+  if (deferRepositoryRecovery) return { channel, record };
+  return finishRepositorySwitch(store, channel, record, sandbox, lease, repositorySession, trustApprovals);
 }
 
 async function prepareRepository(sandbox, repo) {

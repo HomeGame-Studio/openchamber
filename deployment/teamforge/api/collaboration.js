@@ -1,5 +1,6 @@
-import { setChannelRepository, boundPublishInput, recoveredRepository } from '../lib/channel-repository.mjs';
+import { setChannelRepository, boundPublishInput } from '../lib/channel-repository.mjs';
 import { createClerkClient } from '@clerk/backend';
+import { actorFor, assertRoleTarget } from '../lib/collaboration-actor.mjs';
 import { requireAuth } from '../lib/auth.mjs';
 import { acquireCollaborationStore, requireCollaborationStorage, CollaborationError, digest, secret } from '../lib/collaboration-store.mjs';
 import { openChannelRuntime } from '../lib/channel-runtime.mjs';
@@ -8,16 +9,6 @@ import { publishGithub } from '../lib/github-publish.mjs';
 import { repoCloneAuth } from '../lib/github-app.mjs';
 
 const portalOrigin = () => process.env.TEAMFORGE_PUBLIC_ORIGIN || 'https://teamforge-tawny-two.vercel.app';
-async function actorFor(userId) {
-  const clerk = createClerkClient({ secretKey: process.env.CLERK_SECRET_KEY });
-  const user = await clerk.users.getUser(userId);
-  if (user.banned || user.locked) throw new CollaborationError('This account cannot access the workspace. Contact its administrator.', 403);
-  const primary = user.primaryEmailAddress;
-  if (primary?.verification?.status !== 'verified') throw new CollaborationError('Verify your email before joining this workspace.', 403);
-  const email = primary.emailAddress.toLowerCase();
-  const owner = userId === process.env.TEAMFORGE_OWNER_USER_ID || email === process.env.TEAMFORGE_OWNER_EMAIL?.trim().toLowerCase();
-  return { id: userId, email, name: user.fullName || user.firstName || primary.emailAddress, owner };
-}
 export default async function handler(req, res) {
   res.setHeader('cache-control', 'no-store');
   if (!['GET', 'POST', 'DELETE'].includes(req.method)) return res.status(405).json({ error: 'Method not allowed.' });
@@ -41,7 +32,7 @@ export default async function handler(req, res) {
       if (action === 'github-publish') {
         const channel = await store.channel({ owner: true }, id);
         const owner = await actorFor(channel.githubUserId);
-        if (!owner.owner) throw new CollaborationError('The channel owner must reconnect GitHub.', 403);
+        await store.requireAdmin(owner);
         await store.channel(owner, id);
         const lock = await store.lock(id);
         if (!lock) throw new CollaborationError('Another channel operation is running. Retry shortly.', 409);
@@ -49,6 +40,8 @@ export default async function handler(req, res) {
           const latest = await store.read(`runtime:${id}`);
           if (latest?.repositorySwitch) throw new CollaborationError('Repository settings are being applied.', 409);
           const binding = await store.channel(owner, id);
+          if (binding.githubUserId !== owner.id) throw new CollaborationError('The channel GitHub connection changed. Retry.', 409);
+          await store.requireAdmin(owner);
           return res.status(200).json(await publishGithub(binding, boundPublishInput(binding, body.input)));
         }
         finally { await store.unlock(id, lock); }
@@ -77,34 +70,36 @@ export default async function handler(req, res) {
     if (action === 'save-skill' && req.method === 'POST') return res.status(200).json({ skill: await store.saveSkill(actor, id, body.skill || {}) });
     if (action === 'delete-skill' && req.method === 'POST') { await store.deleteSkill(actor, id, body); return res.status(200).json({ ok: true }); }
     if (action === 'share-skill' && req.method === 'POST') return res.status(200).json({ skill: await store.shareSkill(actor, id, body) });
-    if (action === 'bootstrap') return res.status(200).json({ actor, channels: await store.list(actor) });
+    if (action === 'bootstrap') return res.status(200).json({ actor: { ...actor, admin: ['owner', 'admin'].includes(await store.role(actor)) }, channels: await store.list(actor) });
     if (action === 'create' && req.method === 'POST') {
-      if (!actor.owner) throw new CollaborationError('Only the owner can create channels.', 403);
+      await store.requireAdmin(actor);
       let repo = '';
       if (body.repo) {
         try { repo = validateRepoBinding(body).repo; }
         catch (error) { throw new CollaborationError(error.message); }
-        await repoCloneAuth(repo, actor.id);
+        await repoCloneAuth(repo, actor.id, { personalOnly: !actor.owner });
       }
       const channel = await store.create(actor, { ...body, repo });
       return res.status(201).json({ channel });
     }
     if (action === 'repository' && req.method === 'POST') {
-      if (!actor.owner) throw new CollaborationError('Only the owner can change repositories.', 403);
+      await store.requireAdmin(actor);
       const current = await store.channel(actor, id);
       const runtime = await store.read(`runtime:${id}`);
       if (runtime?.name) {
-        await openChannelRuntime(store, current, portalOrigin(), { trustApprovals: body.trustApprovals });
-        if (runtime.repositorySwitch) {
-          const recovered = await store.channel(actor, id);
-          return res.status(200).json({ channel: recoveredRepository(recovered, body) });
-        }
+        await openChannelRuntime(store, current, portalOrigin(), { trustApprovals: body.trustApprovals, deferRepositoryRecovery: true });
       }
       return res.status(200).json({ channel: await setChannelRepository(store, actor, id, body) });
     }
     if (action === 'accept' && req.method === 'POST') return res.status(200).json({ channel: await store.accept(actor, body.token) });
     if (action === 'messages' && req.method === 'GET') return res.status(200).json({ messages: await store.messages(actor, id) });
-    if (action === 'members' && req.method === 'GET') return res.status(200).json({ members: await store.members(actor, id) });
+    if (action === 'members' && req.method === 'GET') return res.status(200).json({ members: await store.members(actor, id), canManage: ['owner', 'admin'].includes(await store.role(actor)) });
+    if (action === 'set-role' && req.method === 'POST') {
+      await store.requireAdmin(actor);
+      await store.channel(actor, id);
+      await assertRoleTarget(body.member);
+      return res.status(200).json({ member: await store.setRole(actor, id, body.member, body.role) });
+    }
     if (action === 'post' && req.method === 'POST') return res.status(201).json({ message: await store.post(actor, id, body) });
     if (action === 'revoke' && req.method === 'POST') { await store.revoke(actor, id, body.member); return res.status(200).json({ ok: true }); }
     if (action === 'invite' && req.method === 'POST') {

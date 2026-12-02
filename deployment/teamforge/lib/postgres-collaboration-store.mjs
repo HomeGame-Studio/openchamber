@@ -14,9 +14,6 @@ const messageRow = row => {
   if (row.author != null) message.author = row.author;
   return message;
 };
-const owner = actor => {
-  if (!actor.owner) throw new CollaborationError('Only the workspace owner can do that.', 403);
-};
 
 async function transaction(pool, run) {
   const client = await pool.connect();
@@ -48,7 +45,41 @@ export function postgresCollaborationStore(pool, ephemeralStore) {
     }
     return channelRow(row);
   }
+  async function role(actor, client = pool) {
+    if (actor.owner) return 'owner';
+    const { rows: [member] } = await client.query('SELECT role FROM tf_members WHERE id=$1', [actor.id]);
+    return member?.role || 'member';
+  }
+  async function requireAdmin(actor, client = pool) {
+    if (!['owner', 'admin'].includes(await role(actor, client))) throw new CollaborationError('Only workspace admins can do that.', 403);
+  }
+  // Serialize permission changes with privileged DB writes, then read current roles.
+  // A stale browser or an in-flight request cannot restore a demoted admin's rights.
+  async function adminTransaction(actor, run) {
+    return transaction(pool, async client => {
+      await client.query('SELECT pg_advisory_xact_lock(194827, 1)');
+      await requireAdmin(actor, client);
+      return run(client);
+    });
+  }
+  const configuredOwner = member => member.id === process.env.TEAMFORGE_OWNER_USER_ID ||
+    Boolean(member.email && member.email === process.env.TEAMFORGE_OWNER_EMAIL?.trim().toLowerCase());
   const store = {
+    role,
+    requireAdmin,
+    async setRole(actor, id, subject, value) {
+      if (!['admin', 'member'].includes(value)) throw new CollaborationError('Choose Admin or Member.');
+      if (subject === actor.id) throw new CollaborationError('Ask another admin to change your role.', 403);
+      return adminTransaction(actor, async client => {
+        await channel(actor, id, client, true);
+        const { rows: [member] } = await client.query(`SELECT m.* FROM tf_members m JOIN tf_memberships a ON a.user_id=m.id
+          WHERE a.channel_id=$1 AND m.id=$2`, [id, subject]);
+        if (!member) throw new CollaborationError('Channel member not found.', 404);
+        if (configuredOwner(member)) throw new CollaborationError('The workspace owner role cannot be changed.', 403);
+        await client.query('UPDATE tf_members SET role=$2 WHERE id=$1', [subject, value]);
+        return { id: subject, role: value };
+      });
+    },
     ...channelSkills(pool, channel, transaction),
     key: suffix => ephemeralStore.key(suffix),
     async read(suffix) {
@@ -71,17 +102,20 @@ export function postgresCollaborationStore(pool, ephemeralStore) {
       return rows.map(channelRow);
     },
     async create(actor, input) {
-      owner(actor);
-      const row = { ...validateChannel(input), id: randomUUID(), repo: input.repo || '', githubUserId: actor.id, createdAt: Date.now() };
-      const result = await pool.query(`INSERT INTO tf_channels (id, name, context, repo, github_user_id, created_at)
-        VALUES ($1, $2, $3, $4, $5, $6) ON CONFLICT (name) DO NOTHING`,
-      [row.id, row.name, row.context, row.repo, row.githubUserId, row.createdAt]);
-      if (!result.rowCount) throw new CollaborationError('That channel name is already in use.', 409);
-      return row;
+      return adminTransaction(actor, async client => {
+        const row = { ...validateChannel(input), id: randomUUID(), repo: input.repo || '', githubUserId: actor.id, createdAt: Date.now() };
+        const result = await client.query(`INSERT INTO tf_channels (id, name, context, repo, github_user_id, created_at)
+          VALUES ($1, $2, $3, $4, $5, $6) ON CONFLICT (name) DO NOTHING`,
+        [row.id, row.name, row.context, row.repo, row.githubUserId, row.createdAt]);
+        if (!result.rowCount) throw new CollaborationError('That channel name is already in use.', 409);
+        if (!actor.owner) {
+          await client.query('INSERT INTO tf_memberships (channel_id, user_id) VALUES ($1, $2)', [row.id, actor.id]);
+        }
+        return row;
+      });
     },
     async setRepository(actor, id, input, expectedRepo, runtime, operationId) {
-      owner(actor);
-      return transaction(pool, async client => {
+      return adminTransaction(actor, async client => {
         const previous = await channel(actor, id, client, true);
         if (previous.repo !== expectedRepo) throw new CollaborationError('This channel changed. Reload its repository settings.', 409);
         const { context } = validateChannel({ name: previous.name, context: input.context });
@@ -95,8 +129,7 @@ export function postgresCollaborationStore(pool, ephemeralStore) {
       });
     },
     async invite(actor, id, email) {
-      owner(actor);
-      return transaction(pool, async client => {
+      return adminTransaction(actor, async client => {
         await channel(actor, id, client, true);
         if (!z.string().max(254).regex(/^[^\s@]+@[^\s@]+\.[^\s@]+$/).safeParse(email).success) {
           throw new CollaborationError('Enter a valid email address.');
@@ -128,16 +161,18 @@ export function postgresCollaborationStore(pool, ephemeralStore) {
       const { rows } = await pool.query(`SELECT m.* FROM tf_members m
         JOIN tf_memberships a ON a.user_id = m.id WHERE a.channel_id = $1 ORDER BY m.id`, [id]);
       return rows.map(row => {
-        const member = { id: row.id };
+        const member = { id: row.id, role: configuredOwner(row) ? 'owner' : row.role };
         if (row.name != null) member.name = row.name;
         if (row.email != null) member.email = row.email;
         return member;
       });
     },
     async revoke(actor, id, subject) {
-      owner(actor);
-      await transaction(pool, async client => {
+      if (subject === actor.id) throw new CollaborationError('Ask another admin to remove your access.', 403);
+      await adminTransaction(actor, async client => {
         await channel(actor, id, client, true);
+        const { rows: [member] } = await client.query('SELECT * FROM tf_members WHERE id=$1', [subject]);
+        if (member && configuredOwner(member)) throw new CollaborationError('The owner always has channel access.', 403);
         await client.query('DELETE FROM tf_memberships WHERE channel_id = $1 AND user_id = $2', [id, subject]);
       });
     },
