@@ -147,7 +147,7 @@ const SkillsInstalledPage: React.FC = () => {
   const isNewSkill = Boolean(skillDraft && skillDraft.name === selectedSkillName && !selectedSkill);
   const skillsLoaded = useSkillsStore((state) => selectSkillsLoadedForDirectory(state, settingsDirectory));
   const hasStaleSelection = Boolean(skillsLoaded && selectedSkillName && !selectedSkill && !skillDraft);
-  const isReadOnlySkill = selectedSkill?.path === '<built-in>';
+  const isReadOnlySkill = selectedSkill?.path === '<built-in>' || selectedSkill?.path.startsWith('/opt/teamforge/shared-skills/') === true;
 
   React.useEffect(() => {
     if (!hasStaleSelection) {

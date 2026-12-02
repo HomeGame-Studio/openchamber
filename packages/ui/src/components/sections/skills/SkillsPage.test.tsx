@@ -51,6 +51,18 @@ afterAll(() => {
   browser.close();
 });
 
+test('channel skill copies are read-only in the native editor', async () => {
+  const skill = { id: 'team-review', name: 'team-review', path: '/opt/teamforge/shared-skills/team-review/SKILL.md', scope: 'user', source: 'opencode' } satisfies import('@/stores/useSkillsStore').DiscoveredSkill;
+  useSkillsStore.setState({ selectedSkillName: skill.name, skillDraft: null, skills: [skill],
+    getSkillByName: () => skill,
+    getSkillDetail: async () => ({ name: skill.name, sources: { md: { exists: true, path: skill.path, dir: '/opt/teamforge/shared-skills/team-review', fields: [], supportingFiles: [], description: 'Shared review', instructions: 'Review changes.' } } }),
+    updateSkill: async () => { throw new Error('Shared skills must be edited through the channel library'); },
+  });
+  await act(async () => root.render(<I18nProvider><ThemeSystemContext.Provider value={themeContext}><SkillsPage /></ThemeSystemContext.Provider></I18nProvider>));
+  expect(container.querySelector<HTMLTextAreaElement>('textarea')?.disabled).toBe(true);
+  expect(container.querySelector('.cm-content')?.getAttribute('contenteditable')).toBe('false');
+});
+
 test('skill refresh preserves newer editor text while a save is pending and switches entities', async () => {
   const skill = { id: 'one', name: 'one', path: '/test/one/SKILL.md', scope: 'user', source: 'opencode' } satisfies import('@/stores/useSkillsStore').DiscoveredSkill;
   let persisted = 'initial';
