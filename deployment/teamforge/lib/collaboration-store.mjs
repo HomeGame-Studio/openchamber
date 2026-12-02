@@ -1,22 +1,12 @@
 import { z } from 'zod';
-import { createHash, randomBytes, randomUUID } from 'node:crypto';
+import { randomUUID } from 'node:crypto';
+import { CollaborationError, digest, secret, validateChannel } from './collaboration-types.mjs';
+import { acquireStorageOperation, routedCollaborationStore } from './collaboration-storage-router.mjs';
+export { CollaborationError, digest, secret, validateChannel } from './collaboration-types.mjs';
 import { hasPersistentStore, redisCommand } from './store.mjs';
 
-export const digest = value => createHash('sha256').update(String(value)).digest('hex');
-export const secret = () => randomBytes(32).toString('base64url');
-export class CollaborationError extends Error {
-  constructor(message, status = 400) { super(message); this.status = status; }
-}
-export function validateChannel(input) {
-  const name = String(input.name || '').trim();
-  if (!/^[a-z0-9][a-z0-9-]{0,59}$/.test(name)) throw new CollaborationError('Use up to 60 lowercase letters, numbers, and hyphens.');
-  const context = String(input.context || '').trim();
-  if (context.length > 16000) throw new CollaborationError('Channel context is limited to 16,000 characters.');
-  return { name, context };
-}
-
 // All updates to membership and human chat are serialized by Redis, across Functions.
-export function collaborationStore(command = redisCommand, prefix = 'teamforge:v2:') {
+export function redisCollaborationStore(command = redisCommand, prefix = 'teamforge:v2:') {
   const key = suffix => prefix + suffix;
   const read = async suffix => { const raw = await command(['GET', key(suffix)]); return raw ? JSON.parse(raw) : null; };
   const write = (suffix, value, ...options) => command(['SET', key(suffix), JSON.stringify(value), ...options]);
@@ -102,4 +92,13 @@ export function collaborationStore(command = redisCommand, prefix = 'teamforge:v
 }
 export function requireCollaborationStorage() {
   if (!hasPersistentStore()) throw new CollaborationError('Shared workspace storage is unavailable. Please try again shortly.', 503);
+}
+
+export function collaborationStore(command, prefix) {
+  const redis = redisCollaborationStore(command, prefix);
+  return command ? redis : routedCollaborationStore(redis);
+}
+
+export function acquireCollaborationStore() {
+  return acquireStorageOperation(redisCollaborationStore());
 }

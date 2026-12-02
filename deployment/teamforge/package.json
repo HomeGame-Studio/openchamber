@@ -10,7 +10,8 @@
   },
   "dependencies": {
     "@clerk/backend": "^2.28.0",
-    "@vercel/sandbox": "^3.9.1"
+    "@vercel/sandbox": "^3.9.1",
+    "pg": "^8.23.1"
   },
   "overrides": {
     "zod": "4.6.7"

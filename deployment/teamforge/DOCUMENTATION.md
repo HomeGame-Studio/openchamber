@@ -1,0 +1,95 @@
+# Teamforge collaboration storage
+
+## Ownership
+
+The Vercel portal owns Clerk authentication, channel membership, invitations,
+channel metadata and cloud-workspace routing. Neon Postgres stores these durable
+records in relational tables. OpenCode owns its conversation and execution
+history in each channel's shared cloud sandbox SQLite database. All channel
+members connect to that same server; SQLite is not stored on their laptops.
+
+Redis retains short-lived workspace sessions, one-use launch tickets and startup
+locks. The older Teamforge chat application's history and encrypted GitHub
+connections still use their existing Redis namespaces; this migration does not
+rewrite or delete those records. The new native composer stores team and agent
+messages together in OpenCode, not in the portal's compatibility message table.
+
+## Invariants
+
+- Postgres credentials exist only in server environment variables. Queries are
+  parameterized and database connections verify TLS certificates. No database
+  endpoint or credential is returned to browsers or installed in agent sandboxes.
+- Access is enforced by the portal on every workspace authorization request.
+  Owners can manage all channels; other users need an explicit membership. A
+  verified email alone does not grant access. Invitation email, expiration and
+  single use are checked in one transaction with membership creation.
+- Runtime credentials remain encrypted with the existing connection secret.
+  Migration preserves ciphertext, channel IDs, sandbox names and session tokens.
+- A channel lock serializes membership revocation and message mutation. A
+  repeated message request returns the original result for 24 hours; a changed
+  body with the same identifier is rejected. Compatibility message retention
+  remains 500 per channel, with 200 returned per read.
+- Redis's `teamforge:v2:storage-mode` is the cutover authority. Before cutover,
+  complete API requests register expiring leases atomically with admission. A
+  previously admitted launch retains its original store until it finishes.
+  Migration freezes admission, drains leases and launches, copies records in a SQL transaction,
+  checks counts, then changes authority. There is no fallback to stale Redis if
+  Postgres fails after cutover.
+- A failed initial import rolls back and reopens Redis. A retry that inherits an
+  existing fence keeps it on failure, since an earlier worker may still commit.
+  A committed import with an
+  interrupted cutover stays fenced, including an uncertain COMMIT result. A SQL
+  advisory lock makes retry wait for that transaction's definitive outcome;
+  rerunning completes cutover from the journal without reimporting. After Postgres has accepted writes, restoring
+  Redis requires a reverse migration, not changing the mode flag.
+- Original Redis records are retained, and the import transaction stores a
+  recovery snapshot in `tf_migrations`. Neither is logged or exported to disk.
+  This snapshot covers portal metadata, not OpenCode conversations or files.
+
+## Deployment and migration
+
+The Home Game Vercel project `teamforge` deploys
+`HomeGame-Studio/openchamber`, branch `multiplayer-ai`. The connected Neon
+resource is `teamforge-collaboration`. `DATABASE_URL` is server-only and is
+currently connected only to production; previews must use an isolated database.
+
+Deploy the migration-aware API first. With `DATABASE_URL`, `KV_REST_API_URL`
+and `KV_REST_API_TOKEN` supplied securely in the environment, run:
+
+```sh
+node deployment/teamforge/scripts/migrate-collaboration.mjs
+```
+
+The script requires the production health endpoint to advertise migration
+support and outputs only record counts. A successful `/api/health` response
+reports `storage: "postgres"` and verifies the channel table is reachable.
+
+Focused live tests use `TEAMFORGE_TEST_DATABASE_URL`, create isolated schemas
+and Redis namespaces, and delete only those test resources afterward:
+
+```sh
+node --test deployment/teamforge/test/postgres-collaboration.test.mjs
+node --test deployment/teamforge/test/collaboration-migration.test.mjs
+```
+
+### Why Postgres for portal metadata
+
+Channels, memberships and invitations need relational constraints and atomic
+updates as collaboration grows. Redis remains useful for short-lived runtime
+coordination. Keeping OpenCode's supported SQLite storage avoids rewriting the
+agent engine as part of a portal migration.
+
+### Why admission fencing instead of copying a live Redis database
+
+An unfenced copy can lose a message or resurrect revoked access. The admission
+fence gives the import a stable source and preserves a safe retry path. Existing
+channel IDs and encrypted runtime records allow open workspaces to keep using
+the same portal after cutover.
+
+## Affected surfaces
+
+- Web and hosted mobile: same portal and workspace APIs, backed by Postgres.
+- Electron, VS Code and Capacitor: no local storage changes; an authenticated
+  client connected to a Teamforge workspace uses its existing server APIs.
+- Agent sandbox: existing SQLite history, shared files and model routing stay
+  intact. This migration grants no additional database or channel access.

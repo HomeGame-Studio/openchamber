@@ -1,6 +1,6 @@
 import { createClerkClient } from '@clerk/backend';
 import { requireAuth } from '../lib/auth.mjs';
-import { collaborationStore, requireCollaborationStorage, CollaborationError, digest, secret } from '../lib/collaboration-store.mjs';
+import { acquireCollaborationStore, requireCollaborationStorage, CollaborationError, digest, secret } from '../lib/collaboration-store.mjs';
 import { openChannelRuntime } from '../lib/channel-runtime.mjs';
 import { validateRepoBinding } from '../lib/repo-binding.mjs';
 import { repoCloneAuth } from '../lib/github-app.mjs';
@@ -18,9 +18,13 @@ async function actorFor(userId) {
 export default async function handler(req, res) {
   res.setHeader('cache-control', 'no-store');
   if (!['GET', 'POST', 'DELETE'].includes(req.method)) return res.status(405).json({ error: 'Method not allowed.' });
-  const store = collaborationStore();
+  let operation;
   try {
     requireCollaborationStorage();
+    // Hold admission for the complete request, including a long-running launch.
+    // Its writes must finish before migration snapshots the source database.
+    operation = await acquireCollaborationStore();
+    const store = operation.store;
     const query = new URL(req.url, 'https://localhost').searchParams;
     const body = req.body || {};
     const action = req.method === 'GET' ? query.get('action') || 'bootstrap' : body.action;
@@ -92,5 +96,8 @@ export default async function handler(req, res) {
     const body = { error: error instanceof CollaborationError || error.code?.startsWith('github_') ? error.message : 'The workspace service could not finish this request. Please retry.' };
     if (error.code?.startsWith('github_')) body.code = error.code;
     return res.status(status).json(body);
+  } finally {
+    try { await operation?.release(); }
+    catch { console.error('Collaboration operation lease cleanup failed.'); }
   }
 }
