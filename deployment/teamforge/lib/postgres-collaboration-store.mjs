@@ -5,10 +5,14 @@ import { channelSkills } from './channel-skills.mjs';
 import { CollaborationError, digest, secret, validateChannel } from './collaboration-types.mjs';
 
 const day = 86400000;
-const channelRow = row => ({
+const channelRow = row => {
+  const value = {
   id: row.id, name: row.name, context: row.context, repo: row.repo,
   githubUserId: row.github_user_id, createdAt: Number(row.created_at),
-});
+  };
+  if (row.removed_at != null) value.removedAt = Number(row.removed_at);
+  return value;
+};
 const messageRow = row => {
   const message = { id: row.id, authorId: row.author_id, content: row.content, createdAt: Number(row.created_at) };
   if (row.author != null) message.author = row.author;
@@ -95,11 +99,27 @@ export function postgresCollaborationStore(pool, ephemeralStore) {
       return 'OK';
     },
     channel: (actor, id) => channel(actor, id),
-    async list(actor) {
+    async list(actor, { removed = false } = {}) {
       const { rows } = await pool.query(`SELECT c.* FROM tf_channels c
-        WHERE $1::boolean OR EXISTS (SELECT 1 FROM tf_memberships m WHERE m.channel_id = c.id AND m.user_id = $2)
-        ORDER BY c.created_at, c.id`, [Boolean(actor.owner), actor.id]);
+        WHERE ($1::boolean OR EXISTS (SELECT 1 FROM tf_memberships m WHERE m.channel_id = c.id AND m.user_id = $2))
+        AND (c.removed_at IS NOT NULL) = $3
+        ORDER BY c.created_at, c.id`, [Boolean(actor.owner), actor.id, removed]);
       return rows.map(channelRow);
+    },
+    async removeChannel(actor, id, confirmation) {
+      return adminTransaction(actor, async client => {
+        const current = await channel(actor, id, client, true);
+        if (confirmation !== current.name) throw new CollaborationError('Type the channel name to confirm removal.');
+        const { rows: [row] } = await client.query('UPDATE tf_channels SET removed_at=COALESCE(removed_at,$2) WHERE id=$1 RETURNING *', [id, Date.now()]);
+        return channelRow(row);
+      });
+    },
+    async restoreChannel(actor, id) {
+      return adminTransaction(actor, async client => {
+        await channel(actor, id, client, true);
+        const { rows: [row] } = await client.query('UPDATE tf_channels SET removed_at=NULL WHERE id=$1 RETURNING *', [id]);
+        return channelRow(row);
+      });
     },
     async create(actor, input) {
       return adminTransaction(actor, async client => {

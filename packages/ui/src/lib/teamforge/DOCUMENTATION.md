@@ -59,3 +59,20 @@ command uses native execution. Team posts bypass parallel execution, agent queue
 and permission dismissal. They retain native attachment citations and recovery;
 there is no separate team draft store. The original runtime-generation guard
 travels through asynchronous preparation and the serialized prompt write.
+
+### Why removing a channel preserves its workspace
+
+Channel removal marks the PostgreSQL channel record as removed and hides it from
+the active navigation. Saved chats keeps the same membership boundary, runtime,
+repository files, and skills. Restoring reverses that marker. Names stay reserved.
+Native chat deletion is a separate admin-authorized operation and confirmation;
+it deletes the selected chat and its agent subchats, not the channel or forks.
+The portal deletes leaves before parents so failures leave a retryable parent.
+Opening a saved chat carries its ID through the launch URL; the gateway checks
+that it exists in the authorized runtime and returns its actual directory.
+The default chat cache is revalidated after deletion.
+
+Gateway protocol 2 enforces current admin roles for native chat-delete routes.
+Older gateways must be upgraded or reopened before authorization succeeds.
+These changes apply to HomeGame web and its mobile web layout. Stock desktop,
+VS Code, and Capacitor behavior stays unchanged.

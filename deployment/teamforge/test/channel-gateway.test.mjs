@@ -425,3 +425,49 @@ test('team attachments stay shared without starting an agent; @agent uses the se
   assert.notEqual(forwarded[1].body.resume, false);
   assert.deepEqual(forwarded[1].body.files, files);
 });
+
+test('only current admins delete chats and default context recovers after a chat is deleted', async t => {
+  let admin = false; let deleted = 0; let created = 0;
+  const rows = new Map([['ses_original', { id: 'ses_original', metadata: { teamforgeChannel: 'one' } }], ['ses_other', { id: 'ses_other', location: { directory: '/old-repo' } }]]);
+  const upstream = http.createServer((req, res) => {
+    res.setHeader('content-type', 'application/json');
+    const path = new URL(req.url, 'http://localhost').pathname;
+    if (path === '/api/session' && req.method === 'GET') return res.end(JSON.stringify({ data: [...rows.values()], cursor: {} }));
+    if (path === '/api/session' && req.method === 'POST') {
+      created++; const row = { id: 'ses_replacement', metadata: { teamforgeChannel: 'one' } }; rows.set(row.id, row); return res.end(JSON.stringify({ data: row }));
+    }
+    const id = path.split('/').at(-1);
+    if (req.method === 'DELETE') { rows.delete(id); deleted++; res.writeHead(204); return res.end(); }
+    if (!rows.has(id)) { res.writeHead(404); return res.end('{}'); }
+    res.end(JSON.stringify({ data: rows.get(id) }));
+  });
+  await new Promise(resolve => upstream.listen(0, '127.0.0.1', resolve));
+  const gateway = createChannelGateway({ channel: 'one', origin: 'https://room.vercel.run', portal: 'https://teamforge.example', secret: 'fixture-root' }, {
+    upstreamPort: upstream.address().port,
+    fetchImpl: async (url, options) => {
+      if (url.startsWith('http://127.0.0.1:')) return fetch(url, options);
+      const value = JSON.parse(options.body); assert.equal(value.protocol, 2);
+      if (value.action === 'manage-chats') return Response.json({ ok: admin }, { status: admin ? 200 : 403 });
+      if (value.action === 'workspace') return Response.json({ channel: { id: 'one', name: 'one', repo: '', directory: '/repo' }, channels: [], actor: { name: 'Member', owner: false } });
+      return Response.json({ author: 'Member', subject: 'member' });
+    },
+  });
+  await new Promise(resolve => gateway.server.listen(0, '127.0.0.1', resolve));
+  t.after(async () => { await gateway.close(); upstream.closeAllConnections(); await new Promise(resolve => upstream.close(resolve)); });
+  const url = `http://127.0.0.1:${gateway.server.address().port}`;
+  const headers = { cookie: '__Host-teamforge=' + 's'.repeat(43), origin: 'https://room.vercel.run' };
+  const context = async query => (await fetch(url + '/api/teamforge/context' + query, { headers })).json();
+  assert.equal((await context('')).sessionId, 'ses_original');
+  for (const path of ['/api/session/ses_original', '/api/%73ession/ses_original/', '/api/session/%73es_original']) {
+    assert.equal((await fetch(url + path, { method: 'DELETE', headers })).status, 403);
+  }
+  assert.equal(deleted, 0);
+  admin = true; assert.equal((await fetch(url + '/api/session/ses_original', { method: 'DELETE', headers })).status, 204);
+  assert.equal((await context('')).sessionId, 'ses_replacement');
+  rows.delete('ses_replacement');
+  assert.equal((await context('')).sessionId, 'ses_replacement'); assert.equal(created, 2);
+  const selected = await context('?chat=ses_other'); assert.equal(selected.sessionId, 'ses_other'); assert.equal(selected.channel.directory, '/old-repo');
+  const missing = await context('?chat=ses_original');
+  assert.equal(missing.sessionId, null); assert.match(missing.notice, /deleted/); assert.equal(missing.portal, 'https://teamforge.example');
+  assert.equal(created, 2, 'a deleted-chat link must not create a replacement');
+});

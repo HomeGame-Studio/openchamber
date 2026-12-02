@@ -51,9 +51,9 @@ async function fixture({ messages = async () => [], launch = async () => ({ acti
     },
   });
   // Execute the real page and invoke its DOM handlers, without inspecting source text.
-  const dependency = new vm.SourceTextModule(await readFile(new URL('../public/collaborate-github.js', import.meta.url), 'utf8'), { context });
+
   const page = new vm.SourceTextModule(await readFile(new URL('../public/collaborate.js', import.meta.url), 'utf8'), { context });
-  await page.link(specifier => { assert.equal(specifier, './collaborate-github.js'); return dependency; });
+  await page.link(async specifier => new vm.SourceTextModule(await readFile(new URL('../public/' + specifier, import.meta.url), 'utf8'), { context }));
   await page.evaluate();
   page.namespace.state.clerk = { session: { getToken: async () => 'fixture-token' } };
   page.namespace.state.actor = { owner: true };

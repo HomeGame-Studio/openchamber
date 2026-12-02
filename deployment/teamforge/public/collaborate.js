@@ -1,8 +1,9 @@
+import { removeChannelDialog, chatsDialog } from './collaborate-chats.js';
 import { channelMembersDialog } from './collaborate-members.js';
 import { githubConnection } from './collaborate-github.js';
 import { channelSkillsDialog } from './collaborate-skills.js';
 const $ = selector => document.querySelector(selector);
-export const state = { clerk: null, actor: null, channels: [], channel: null, poll: null, opening: false, messages: '' };
+export const state = { clerk: null, actor: null, channels: [], removedChannels: [], channel: null, poll: null, opening: false, messages: '' };
 const canManage = () => Boolean(state.actor?.owner || state.actor?.admin);
 const escape = value => String(value).replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;').replaceAll('"', '&quot;').replaceAll("'", '&#39;');
 function notice(message, error = false) { $('#notice').textContent = message; $('#notice').className = error ? 'error' : ''; $('#notice').hidden = !message; }
@@ -11,7 +12,7 @@ async function api(action, data = {}, method = 'POST') {
   if (!token) throw new Error('Your session expired. Sign in again.');
   const options = {
     method, headers: { authorization: `Bearer ${token}`, 'content-type': 'application/json' },
-    signal: AbortSignal.timeout(['launch', 'repository'].includes(action) ? 580000 : 30000),
+    signal: AbortSignal.timeout(['launch', 'repository', 'chats', 'delete-chat'].includes(action) ? 580000 : 30000),
   };
   if (method !== 'GET') options.body = JSON.stringify({ action, ...data });
   const response = await fetch('/api/collaboration' + (method === 'GET' ? '?' + new URLSearchParams({ action, ...data }) : ''), options);
@@ -24,18 +25,22 @@ function dialog(title, content) { $('#dialog-content').onclick = null; $('#dialo
 function renderChannels() {
   $('#channels').innerHTML = state.channels.map(channel => `<button data-channel="${channel.id}" class="${channel.id === state.channel?.id ? 'active' : ''}">${escape(channel.name)}</button>`).join('');
   $('#mobile-channels').innerHTML = '<option value="">Choose a channel</option>' + state.channels.map(channel => `<option value="${channel.id}">${escape(channel.name)}</option>`).join('');
+  $('#saved-channels').innerHTML = state.removedChannels.map(channel => `<button data-channel="${channel.id}" class="${channel.id === state.channel?.id ? 'active' : ''}">${escape(channel.name)}</button>`).join('') || '<p class="muted">No removed channels</p>';
+  $('#mobile-channels').innerHTML += '<optgroup label="Saved chats">' + state.removedChannels.map(channel => `<option value="${channel.id}">${escape(channel.name)}</option>`).join('') + '</optgroup>';
   $('#mobile-channels').value = state.channel?.id || '';
 }
 async function selectChannel(id) {
-  const channel = state.channels.find(row => row.id === id);
+  const channel = [...state.channels, ...state.removedChannels].find(row => row.id === id);
   if (!channel) return;
   clearTimeout(state.poll); state.channel = channel; state.messages = ''; renderChannels(); notice('');
-  $('#channel-title').textContent = '# ' + channel.name;
+  $('#channel-title').textContent = (channel.removedAt ? 'Saved chats · #' : '# ') + channel.name;
   $('#channel-description').textContent = channel.repo || 'Shared scratch workspace';
   $('#empty-copy').textContent = channel.context || 'Open the workspace to chat with agents, edit files, and review changes together.';
   $('#workspace').hidden = true; $('#empty').hidden = false;
   $('#empty-create').hidden = true; $('#open-workspace').disabled = false; $('#members').disabled = false;
-  $('#invite').hidden = !canManage(); $('#repository').hidden = !canManage();
+  $('#invite').hidden = !canManage() || Boolean(channel.removedAt); $('#repository').hidden = !canManage() || Boolean(channel.removedAt);
+  $('#remove-channel').hidden = !canManage(); $('#remove-channel').textContent = channel.removedAt ? 'Restore channel' : 'Remove channel';
+  $('#chats').disabled = false;
   $('#skills').disabled = false;
   $('#messages').textContent = 'Loading messages…';
   await refreshMessages(id);
@@ -56,13 +61,13 @@ async function refreshMessages(id) {
   } catch (error) { if (state.channel?.id === id) { $('#sync').textContent = 'Reconnecting'; notice(error.message, true); } }
   if (state.channel?.id === id) state.poll = setTimeout(() => refreshMessages(id), document.hidden ? 15000 : 3000);
 }
-async function launch() {
+async function launch(sessionId) {
   if (!state.channel || state.opening) return;
   const id = state.channel.id;
   state.opening = true; $('#open-workspace').disabled = true; $('#open-workspace').textContent = 'Starting…';
   notice('Opening your shared workspace. The first launch installs OpenChamber and can take a few minutes.');
   try {
-    const result = await api('launch', { channel: id });
+    const result = await api('launch', { channel: id, sessionId });
     if (state.channel?.id !== id) return;
     const destination = new URL(result.action);
     if (destination.protocol !== 'https:' || !destination.hostname.endsWith('.vercel.run') || destination.pathname !== '/__teamforge/launch') throw new Error('The workspace returned an invalid launch address.');
@@ -120,8 +125,9 @@ $('#github-account').onclick = () => {
   githubPanel = githubConnection($('#github-connection'), () => state.clerk.session?.getToken());
 };
 $('#channels').onclick = event => { const button = event.target.closest('[data-channel]'); if (button) selectChannel(button.dataset.channel); };
+$('#saved-channels').onclick = $('#channels').onclick;
 $('#mobile-channels').onchange = event => selectChannel(event.target.value);
-$('#add-channel').onclick = createChannel; $('#empty-create').onclick = createChannel; $('#open-workspace').onclick = launch;
+$('#add-channel').onclick = createChannel; $('#empty-create').onclick = createChannel; $('#open-workspace').onclick = () => launch();
 $('#sign-out').onclick = () => state.clerk.signOut({ redirectUrl: '/collaborate.html' });
 $('#invite').onclick = () => {
   const channel = state.channel;
@@ -133,6 +139,24 @@ $('#invite').onclick = () => {
     finally { button.disabled = false; }
   };
 };
+const changedChannel = async channel => {
+  state.channels = state.channels.filter(row => row.id !== channel.id);
+  state.removedChannels = state.removedChannels.filter(row => row.id !== channel.id);
+  (channel.removedAt ? state.removedChannels : state.channels).push(channel);
+  $('#dialog').close(); await selectChannel(channel.id);
+  notice(channel.removedAt ? 'Channel removed. Its chats and files are preserved under Saved chats.' : 'Channel restored.');
+};
+$('#remove-channel').onclick = async () => {
+  const channel = state.channel;
+  if (!channel || !canManage()) return;
+  if (channel.removedAt) {
+    try { await changedChannel((await api('restore-channel', { channel: channel.id })).channel); }
+    catch (error) { notice(error.message, true); }
+    return;
+  }
+  removeChannelDialog({ channel, api, dialog, container: $('#dialog-content'), onChanged: changedChannel });
+};
+$('#chats').onclick = () => chatsDialog({ channel: state.channel, api, dialog, container: $('#dialog-content'), openChat: sessionId => { $('#dialog').close(); return launch(sessionId); } });
 $('#members').onclick = () => channelMembersDialog({ channel: state.channel, actor: state.actor, api, dialog, container: $('#dialog-content') });
 async function boot() {
   try {
@@ -143,14 +167,14 @@ async function boot() {
     const { Clerk } = await import('https://esm.sh/@clerk/clerk-js@6?bundle'); state.clerk = new Clerk(config.clerkPublishableKey);
     await state.clerk.load({ ui: { ClerkUI: window.__internal_ClerkUICtor } });
     if (!state.clerk.isSignedIn) { $('#sign-in').textContent = ''; state.clerk.mountSignIn($('#sign-in'), { routing: 'hash', forceRedirectUrl: location.href.split('#')[0] }); return; }
-    const result = await api('bootstrap', {}, 'GET'); state.actor = result.actor; state.channels = result.channels;
+    const result = await api('bootstrap', {}, 'GET'); state.actor = result.actor; state.channels = result.channels; state.removedChannels = result.removedChannels || [];
     const invite = new URL(location.href).searchParams.get('invite');
     if (invite) { const accepted = await api('accept', { token: invite }); if (!state.channels.some(row => row.id === accepted.channel.id)) state.channels.push(accepted.channel); history.replaceState({}, '', '/collaborate.html'); }
     $('#auth').hidden = true; $('#app').hidden = false; $('#user').textContent = state.actor.name;
     $('#github-account').hidden = false; $('#add-channel').hidden = !canManage(); $('#empty-create').hidden = !canManage();
-    renderChannels(); if (state.channels.length) {
+    renderChannels(); if (state.channels.length || state.removedChannels.length) {
       const query = new URL(location.href).searchParams;
-      const selected = state.channels.find(row => row.id === query.get('channel')) || state.channels[0];
+      const selected = [...state.channels, ...state.removedChannels].find(row => row.id === query.get('channel')) || state.channels[0] || state.removedChannels[0];
       await selectChannel(selected.id);
       if (query.get('skills') === '1') await openSkills();
       if (query.get('open') === '1') await launch();

@@ -25,7 +25,10 @@ export function redisCollaborationStore(command = redisCommand, prefix = 'teamfo
     async role(actor) { return actor.owner ? 'owner' : 'member'; },
     async requireAdmin(actor) { owner(actor); },
     async setRole() { throw new CollaborationError('Admin roles require PostgreSQL storage.', 503); },
-    async list(actor) {
+    async removeChannel() { throw new CollaborationError('Channel removal requires PostgreSQL storage.', 503); },
+    async restoreChannel() { throw new CollaborationError('Channel restoration requires PostgreSQL storage.', 503); },
+    async list(actor, { removed = false } = {}) {
+      if (removed) return [];
       const ids = await command(['SMEMBERS', key('channels')]) || [];
       const rows = await Promise.all(ids.map(async id => { try { return await channel(actor, id); } catch (e) { if (e.status === 404) return null; throw e; } }));
       return rows.filter(Boolean).sort((a, b) => a.createdAt - b.createdAt);

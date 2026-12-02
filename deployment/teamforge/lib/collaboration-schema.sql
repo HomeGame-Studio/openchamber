@@ -7,6 +7,8 @@ CREATE TABLE IF NOT EXISTS tf_channels (
   created_at bigint NOT NULL
 );
 
+ALTER TABLE tf_channels ADD COLUMN IF NOT EXISTS removed_at bigint;
+
 CREATE TABLE IF NOT EXISTS tf_members (
   id text PRIMARY KEY,
   name text,

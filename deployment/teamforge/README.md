@@ -61,3 +61,22 @@ For an interrupted repository switch whose initiator lost access, a current
 admin can submit the same destination and context in Repository settings to
 finish it using their own freshly validated connection. Normal automatic recovery
 never grants the previous initiator an owner bypass.
+
+# Removing channels and deleting chats
+
+Admins use **Remove channel** and type its name to remove it from Channels.
+**Saved chats** retains its chats, files, skills, memberships and runtime. Admins
+can restore the channel there. Removal is reversible and keeps its name reserved.
+It never deletes the cloud workspace or cascades PostgreSQL child records.
+
+**Chats** lists active and archived native conversations. Any current member can
+open one; only admins can delete one. The separate confirmation covers that chat
+and its agent subchats for everyone. Independent forks and repository files stay.
+Apply `collaboration-schema.sql` for the additive `removed_at` column before
+deployment. Upgrade existing gateways before enforcing protocol 2 in production;
+stale gateways are rejected until reopened from the portal. Native deletion in
+the workspace also checks the current role. These UI/API controls do not isolate
+coding agents or terminals from their own channel's native runtime/files.
+
+The [end-to-end test guide](STRESS-TEST.md) includes concurrent use, permissions,
+GitHub, files, skills, idle recovery, removal, restoration and chat deletion.

@@ -12,6 +12,7 @@ export function TeamChannels() {
     const manage = new URL('/collaborate.html', data.portal);
     manage.searchParams.set('channel', data.channel.id);
     return <section className="px-3 py-2 shrink-0" aria-label={t('teamforge.channels')}>
+        {data.notice && <p role="alert" className="typography-meta text-muted-foreground mb-2">{data.notice}</p>}
         <div className="flex items-center justify-between gap-2">
             <span className="typography-meta text-muted-foreground">{t('teamforge.channels')}</span>
             <a className="typography-meta text-muted-foreground hover:text-foreground" href={manage.href}>{t('teamforge.manage')}</a>
@@ -19,7 +20,7 @@ export function TeamChannels() {
         <div className="flex flex-col gap-1 mt-2">
             {data.channels.map(item => <Button key={item.id} variant="ghost" size="sm" className="justify-start truncate" aria-pressed={item.id === data.channel.id}
                 onClick={() => {
-                    if (item.id === data.channel.id) { void openSession(data.sessionId, { directory: data.channel.directory || '/vercel/sandbox' }); return; }
+                    if (item.id === data.channel.id && data.sessionId) { void openSession(data.sessionId, { directory: data.channel.directory || '/vercel/sandbox' }); return; }
                     const target = new URL('/collaborate.html', data.portal);
                     target.searchParams.set('channel', item.id); target.searchParams.set('open', '1');
                     window.location.assign(target.href);

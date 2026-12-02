@@ -36,6 +36,12 @@ export function createChannelGateway(config, { fetchImpl = fetch, upstreamPort =
   let sharedSession;
   const syncSkills = sharedSkillSync(token => authorize('runtime-skills', token), materialize);
   async function channelSession(channel) {
+    if (sharedSession) {
+      const current = sharedSession;
+      const response = await fetchImpl(`http://127.0.0.1:${upstreamPort}/api/session/${await current}`);
+      if (response.status === 404) { if (sharedSession === current) sharedSession = undefined; }
+      else if (!response.ok) throw new Error('Could not load the channel conversation.');
+    }
     if (!sharedSession) sharedSession = (async () => {
       let cursor;
       do {
@@ -61,7 +67,7 @@ export function createChannelGateway(config, { fetchImpl = fetch, upstreamPort =
     if (!/^[A-Za-z0-9_-]{43}$/.test(token || '')) throw new Error('Open this workspace from Teamforge.');
     const response = await fetchImpl(`${portal}/api/collaboration`, {
       method: 'POST', headers: { 'content-type': 'application/json', authorization: `Bearer ${config.secret}` },
-      body: JSON.stringify({ action, channel: config.channel, token }), signal: AbortSignal.timeout(8000),
+      body: JSON.stringify({ action, channel: config.channel, token, protocol: 2 }), signal: AbortSignal.timeout(8000),
     });
     if (!response.ok) throw new Error('Your workspace access expired. Reopen it from Teamforge.');
     return response.json();
@@ -94,14 +100,15 @@ export function createChannelGateway(config, { fetchImpl = fetch, upstreamPort =
         pausedUntil = new URL(req.url, origin).searchParams.get('paused') === '1' ? Date.now() + 120000 : 0;
         return fail(res, paused() && mutations ? 409 : 200, paused() && mutations ? 'Requests are still finishing.' : 'OK');
       }
-      if (req.url === '/__teamforge/launch' && req.method === 'POST') {
+      if (new URL(req.url, origin).pathname === '/__teamforge/launch' && req.method === 'POST') {
         if (req.headers.origin !== portal) return fail(res, 403, 'Open this workspace from Teamforge.');
         let body = '';
         for await (const chunk of req) { body += chunk; if (body.length > 2048) return fail(res, 413, 'Invalid launch request.'); }
         const result = await authorize('exchange', new URLSearchParams(body).get('ticket'));
         console.info('Workspace launch authenticated');
+        const chat = new URL(req.url, origin).searchParams.get('chat');
         res.writeHead(303, {
-          location: '/', 'cache-control': 'no-store', 'referrer-policy': 'no-referrer',
+          location: /^ses_[A-Za-z0-9]+$/.test(chat || '') ? '/?chat=' + encodeURIComponent(chat) : '/', 'cache-control': 'no-store', 'referrer-policy': 'no-referrer',
           'set-cookie': `${cookieName}=${result.token}; Path=/; HttpOnly; Secure; SameSite=None; Partitioned; Max-Age=28800`,
         }); return res.end();
       }
@@ -148,12 +155,30 @@ export function createChannelGateway(config, { fetchImpl = fetch, upstreamPort =
         }
         catch { return fail(res, 503, 'Shared skills could not be loaded. Your draft is preserved; retry shortly.'); }
       }
-      if (req.url === '/api/teamforge/context' && req.method === 'GET') {
+      const decodedPath = new URL(decodeURIComponent(pathname), origin).pathname.replace(/\/{2,}/g, '/');
+      if (req.method === 'DELETE' && /^\/api\/session\/[^/]+\/?$/.test(decodedPath)) {
+        try { await authorize('manage-chats', token); }
+        catch { return fail(res, 403, 'Only workspace admins can delete shared chats.'); }
+        sharedSession = undefined;
+      }
+      if (pathname === '/api/teamforge/context' && req.method === 'GET') {
         const workspace = await authorize('workspace', token);
         const project = row => ({ id: row.id, name: row.name, repo: row.repo, directory: row.directory });
-        const sessionId = await channelSession(workspace.channel);
+        const requested = new URL(req.url, origin).searchParams.get('chat');
+        let sessionId; let notice;
+        if (requested) {
+          if (!/^ses_[A-Za-z0-9]+$/.test(requested)) return fail(res, 400, 'Choose a valid chat.');
+          const selected = await fetchImpl(`http://127.0.0.1:${upstreamPort}/api/session/${requested}`);
+          if (selected.status === 404) { sessionId = null; notice = 'This chat was deleted. Choose another chat or go back to channels.'; }
+          else {
+          if (!selected.ok) return fail(res, 502, 'Could not open this chat. Retry shortly.');
+          const value = await selected.json();
+          workspace.channel.directory = (value.data || value).location?.directory || workspace.channel.directory;
+          sessionId = requested;
+          }
+        } else sessionId = await channelSession(workspace.channel);
         res.writeHead(200, { 'content-type': 'application/json', 'cache-control': 'no-store' });
-        return res.end(JSON.stringify({ channel: project(workspace.channel), channels: workspace.channels.map(project), actor: workspace.actor, portal, sessionId }));
+        return res.end(JSON.stringify({ channel: project(workspace.channel), channels: workspace.channels.map(project), actor: workspace.actor, portal, sessionId, notice }));
       }
       if (paused() && !['GET', 'HEAD'].includes(req.method)) return fail(res, 503, 'This workspace is upgrading. Retry in a moment; your draft is preserved.');
       if (!['GET', 'HEAD'].includes(req.method)) { mutations++; mutation = true; }

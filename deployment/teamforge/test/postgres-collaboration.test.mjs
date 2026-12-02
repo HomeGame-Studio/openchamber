@@ -307,4 +307,28 @@ test('Postgres collaboration contracts', { skip: !process.env.TEAMFORGE_TEST_DAT
     assert.equal((await store.channel(alice, own.id)).id, own.id);
   });
 
+  await t.test('channel removal preserves chats, runtime, files references, skills and membership independently', async () => {
+    const channel = await create('removed-channel'); await join(channel, alice);
+    const message = await store.post(alice, channel.id, { content: 'Keep this conversation', requestId: 'keep-chat' });
+    const runtime = { name: 'persisted-sandbox', directory: '/repo', credential: 'encrypted-fixture' };
+    await store.write(`runtime:${channel.id}`, runtime);
+    const skill = await store.saveSkill(alice, channel.id, { name: 'keep', description: 'Keep', instructions: 'Keep this skill' });
+    await assert.rejects(store.removeChannel(alice, channel.id, channel.name), status(403));
+    await assert.rejects(store.removeChannel(owner, channel.id, 'wrong-name'), status(400));
+    assert.equal((await store.channel(owner, channel.id)).removedAt, undefined);
+    const removed = await store.removeChannel(owner, channel.id, channel.name);
+    assert.ok(removed.removedAt);
+    assert.ok(!(await store.list(owner)).some(row => row.id === channel.id));
+    assert.deepEqual(await store.list(alice, { removed: true }), [removed]);
+    assert.deepEqual(await store.list(bob, { removed: true }), []);
+    assert.deepEqual(await store.messages(alice, channel.id), [message]);
+    assert.deepEqual(await store.read(`runtime:${channel.id}`), runtime);
+    assert.deepEqual(await store.skills(alice, channel.id), [skill]);
+    await assert.rejects(store.restoreChannel(alice, channel.id), status(403));
+    assert.equal((await store.removeChannel(owner, channel.id, channel.name)).removedAt, removed.removedAt);
+    assert.equal((await store.restoreChannel(owner, channel.id)).removedAt, undefined);
+    assert.deepEqual(await store.list(alice, { removed: true }), []);
+    assert.ok((await store.list(alice)).some(row => row.id === channel.id));
+  });
+
 });

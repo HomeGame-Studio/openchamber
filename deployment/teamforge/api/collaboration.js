@@ -1,3 +1,4 @@
+import { channelChats } from '../lib/channel-chats.mjs';
 import { setChannelRepository, boundPublishInput } from '../lib/channel-repository.mjs';
 import { createClerkClient } from '@clerk/backend';
 import { actorFor, assertRoleTarget } from '../lib/collaboration-actor.mjs';
@@ -23,7 +24,7 @@ export default async function handler(req, res) {
     const body = req.body || {};
     const action = req.method === 'GET' ? query.get('action') || 'bootstrap' : body.action;
     const id = req.method === 'GET' ? query.get('channel') : body.channel;
-    if (['exchange', 'authorize', 'workspace', 'github-publish', 'runtime-skills'].includes(action)) {
+    if (['exchange', 'authorize', 'workspace', 'github-publish', 'runtime-skills', 'manage-chats'].includes(action)) {
       if (req.method !== 'POST') throw new CollaborationError('Method not allowed.', 405);
       const record = await store.read(`runtime:${id}`);
       const credential = String(req.headers.authorization || '').replace(/^Bearer /, '');
@@ -46,6 +47,7 @@ export default async function handler(req, res) {
         }
         finally { await store.unlock(id, lock); }
       }
+      if (['exchange', 'authorize', 'workspace', 'manage-chats'].includes(action) && body.protocol !== 2) throw new CollaborationError('Reopen this workspace from Back to channels to install the latest permissions.', 503);
       if (action === 'exchange') {
         const identity = await store.consume(id, body.token);
         const actor = await actorFor(identity.id);
@@ -58,6 +60,7 @@ export default async function handler(req, res) {
       if (!session || session.channel !== id) throw new CollaborationError('Session expired.', 401);
       const actor = session.actor;
       const channel = await store.channel(actor, id);
+      if (action === 'manage-chats') { await store.requireAdmin(await actorFor(actor.id)); return res.status(200).json({ ok: true }); }
       if (action === 'runtime-skills') return res.status(200).json({ skills: await store.skills(actor, id) });
       if (action === 'workspace') return res.status(200).json({ channel: { ...channel, directory: record.directory || '/vercel/sandbox' }, channels: await store.list(actor), actor: { name: actor.name, owner: actor.owner } });
       return res.status(200).json({ ok: true, author: actor.name, subject: actor.id });
@@ -70,7 +73,11 @@ export default async function handler(req, res) {
     if (action === 'save-skill' && req.method === 'POST') return res.status(200).json({ skill: await store.saveSkill(actor, id, body.skill || {}) });
     if (action === 'delete-skill' && req.method === 'POST') { await store.deleteSkill(actor, id, body); return res.status(200).json({ ok: true }); }
     if (action === 'share-skill' && req.method === 'POST') return res.status(200).json({ skill: await store.shareSkill(actor, id, body) });
-    if (action === 'bootstrap') return res.status(200).json({ actor: { ...actor, admin: ['owner', 'admin'].includes(await store.role(actor)) }, channels: await store.list(actor) });
+    if (action === 'bootstrap') return res.status(200).json({ actor: { ...actor, admin: ['owner', 'admin'].includes(await store.role(actor)) }, channels: await store.list(actor), removedChannels: await store.list(actor, { removed: true }) });
+    if (action === 'remove-channel' && req.method === 'POST') return res.status(200).json({ channel: await store.removeChannel(actor, id, body.confirmation) });
+    if (action === 'restore-channel' && req.method === 'POST') return res.status(200).json({ channel: await store.restoreChannel(actor, id) });
+    if (action === 'chats' && req.method === 'GET') return res.status(200).json({ chats: await channelChats(store, actor, id), canDelete: ['owner', 'admin'].includes(await store.role(actor)) });
+    if (action === 'delete-chat' && req.method === 'POST') { await channelChats(store, actor, id, body); return res.status(200).json({ ok: true }); }
     if (action === 'create' && req.method === 'POST') {
       await store.requireAdmin(actor);
       let repo = '';
@@ -116,7 +123,9 @@ export default async function handler(req, res) {
     if (action === 'launch' && req.method === 'POST') {
       const channel = await store.channel(actor, id);
       const runtime = await openChannelRuntime(store, channel, portalOrigin());
-      return res.status(200).json({ action: `${runtime.origin}/__teamforge/launch`, ticket: await store.ticket(actor, id), origin: runtime.origin });
+      const chat = body.sessionId;
+      if (chat && !/^ses_[A-Za-z0-9]+$/.test(chat)) throw new CollaborationError('Choose a valid chat.');
+      return res.status(200).json({ action: `${runtime.origin}/__teamforge/launch${chat ? '?chat=' + encodeURIComponent(chat) : ''}`,  ticket: await store.ticket(actor, id), origin: runtime.origin });
     }
     throw new CollaborationError('Unknown workspace action.', 404);
   } catch (error) {
