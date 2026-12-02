@@ -13,3 +13,4 @@ packages/web/dist/
 packages/web/build/
 /public/
 /bin/
+packages/web/teamforge/

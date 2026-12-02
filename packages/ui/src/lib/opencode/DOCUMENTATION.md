@@ -320,3 +320,11 @@ reader called right before its own write, so a batch of large documents holds
 one in memory at a time. A caller that passes `runtimeKey` gets a batch that
 stops before its next request once the runtime switched, so the rest of one
 draft's files never reach the new runtime.
+
+### Teamforge human messages
+
+`postTeamMessage` serializes native prompt-file conversion and `session.prompt`
+with `resume:false` and `metadata.teamforgeHuman`. It checks both the original
+composer runtime generation and the client send generation before admission.
+It neither changes the selected model nor starts execution. The channel gateway
+supplies the verified author; callers cannot choose another member's identity.

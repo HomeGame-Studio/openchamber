@@ -59,6 +59,7 @@ import {
   type Vcs,
   toModelRef,
 } from "./model"
+import { postTeamMessage, addSessionNote, type TeamMessageParams, type SessionNoteParams } from "./team-messages"
 import { ascendingId } from "./ids"
 import { matchSkillMentions, type SkillAttachmentRef } from "./skill-mentions"
 import { runningShellFromWire, shellCancellationNote, type RunningShell, type ShellToStop } from "./background-shell"
@@ -380,7 +381,7 @@ export type ProjectFileSearchHit = {
   extension?: string
 }
 
-type FileInputLite = {
+export type FileInputLite = {
   id?: string
   type: "file"
   mime: string
@@ -1407,22 +1408,13 @@ class OpencodeService {
     )
   }
 
-  async addSessionNote(params: {
-    runtimeKey: string
-    sessionId: string
-    directory?: string | null
-    text: string
-    metadata: Metadata
-  }): Promise<void> {
+  async postTeamMessage(params: TeamMessageParams): Promise<void> {
+    await call("session.prompt", () => postTeamMessage(params, file => this.toPromptFile(file), () => this.clientFor(params.directory)))
+  }
+
+  async addSessionNote(params: SessionNoteParams): Promise<void> {
     this.assertRuntimeUnchanged(params.runtimeKey)
-    await call("session.synthetic", () =>
-      this.clientFor(params.directory).session.synthetic({
-        sessionID: params.sessionId,
-        text: params.text,
-        metadata: params.metadata,
-        resume: false,
-      }),
-    )
+    await call("session.synthetic", () => addSessionNote(params, this.clientFor(params.directory)))
   }
 
   async shellSession(params: {

@@ -218,3 +218,24 @@ test('workspace discovery skips inherited child metadata and finds the root on t
   assert.deepEqual(listed, [null, 'next-page']);
   assert.equal(created, 0, 'an existing channel conversation must not be replaced');
 });
+
+
+test('team attachments stay shared without starting an agent; @agent uses the selected model', async t => {
+  const forwarded = [];
+  const { url, headers } = await workspaceGateway(t, async (req, res) => {
+    let body = ''; for await (const chunk of req) body += chunk;
+    forwarded.push({ path: req.url, body: JSON.parse(body) });
+    res.writeHead(200, { 'content-type': 'application/json' }); res.end('{}');
+  });
+  const files = [{ uri: 'data:text/plain;base64,aGVsbG8=', name: 'brief.txt' }];
+  const send = body => fetch(url + '/api/session/ses_1/prompt', { method: 'POST', headers, body: JSON.stringify(body) });
+  assert.equal((await send({ text: 'For everyone', files, resume: true, metadata: { teamforgeHuman: true, teamforgeAuthor: 'Forged' } })).status, 200);
+  assert.equal(forwarded[0].body.resume, false);
+  assert.equal(forwarded[0].body.metadata.teamforgeAuthor, 'Alice');
+  assert.deepEqual(forwarded[0].body.files, files);
+  assert.equal((await send({ text: '@agent summarize this file', files })).status, 200);
+  assert.equal(forwarded.length, 2, 'neither send switches the selected model');
+  assert.equal(forwarded[1].body.text, 'summarize this file');
+  assert.notEqual(forwarded[1].body.resume, false);
+  assert.deepEqual(forwarded[1].body.files, files);
+});

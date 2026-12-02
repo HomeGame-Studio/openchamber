@@ -68,6 +68,7 @@ import { recordLinkedReferences } from './recordLinkedReferences';
 import { handleComposerSendFailure } from './handleComposerSendFailure';
 import { createComposerSubmitErrorMessage } from './createComposerSubmitErrorMessage';
 import { saveAttachmentsHeldForSend } from './saveAttachmentsHeldForSend';
+import { isTeamChatMessage } from '@/lib/teamforge/submission';
 
 type Dependencies = {
     i18n: Pick<ReturnType<typeof useI18n>, 't'>;
@@ -179,7 +180,14 @@ export function useComposerSubmission({
         }
         if (isBtwActive && currentSessionId && (btwPanel.creating || useBtwStore.getState().byParent[currentSessionId]?.pendingSend)) return;
         if (pendingFirstSend) return;
-        if (parallel.isActive && !options?.queuedOnly) {
+        const inputSnapshot = options?.presetText != null
+            ? {
+                message: options.presetText,
+                hasContent: options.presetText.trim().length > 0 || attachedFiles.length > 0 || hasDrafts,
+            }
+            : getCurrentInputSnapshot();
+        const teamHuman = !options?.queuedOnly && !isBtwActive && isTeamChatMessage(currentSessionId, inputSnapshot.message, inputMode);
+        if (!teamHuman && parallel.isActive && !options?.queuedOnly) {
             if (parallel.runCount >= 2) void parallel.launch();
             return;
         }
@@ -214,12 +222,6 @@ export function useComposerSubmission({
                 : capturedDraftSnapshot.target === 'chat'
                     ? null
                     : capturedDraftSnapshot.bootstrapPendingDirectory ?? capturedDraftSnapshot.directoryOverride ?? currentDirectory;
-        const inputSnapshot = options?.presetText != null
-            ? {
-                message: options.presetText,
-                hasContent: options.presetText.trim().length > 0 || attachedFiles.length > 0 || hasDrafts,
-            }
-            : getCurrentInputSnapshot();
         if (queuedOnly && autoReviewRunning) {
             return;
         }
@@ -271,6 +273,7 @@ export function useComposerSubmission({
         }
 
         if (sendHeldByMissingFolder()) return;
+
 
         const confirmedMentionsSnapshot = new Set(confirmedMentionsRef.current);
         const restoreComposerText = (target: ChatDraftIdentity | null = chatDraftIdentity) => {
@@ -325,13 +328,13 @@ export function useComposerSubmission({
             return;
         }
 
-        if (!providerIdToSend || !modelIdToSend) {
+        if (!teamHuman && (!providerIdToSend || !modelIdToSend)) {
             console.warn('Cannot send message: provider or model not selected');
             toast.error(t('chat.chatInput.toast.noModelSelected'));
             return;
         }
 
-        if (spaceTarget && refuseSpaceModel(t, spaceTarget, options?.spaceSendModel?.providerId ?? providerIdToSend)) return;
+        if (providerIdToSend && spaceTarget && refuseSpaceModel(t, spaceTarget, options?.spaceSendModel?.providerId ?? providerIdToSend)) return;
 
         const heldModel = options?.spaceSendModel;
         if (heldModel && (heldModel.providerId !== providerIdToSend || heldModel.modelId !== modelIdToSend)) {
@@ -339,13 +342,13 @@ export function useComposerSubmission({
             return;
         }
 
-        if (currentSessionId && !queuedOnly && autoReviewRunning && !isBtwActive && !commandPlan) {
+        if (!teamHuman && currentSessionId && !queuedOnly && autoReviewRunning && !isBtwActive && !commandPlan) {
             void handleQueueMessage();
             return;
         }
 
         let deferredQuestions: readonly FormRequest[] = [];
-        if (currentSessionId && !queuedOnly && !isBtwActive && !commandPlan) {
+        if (!teamHuman && currentSessionId && !queuedOnly && !isBtwActive && !commandPlan) {
             const [deniedPermissions, forms] = await Promise.all([
                 sessionActions.dismissOpenPermissionsForSession(currentSessionId),
                 sessionActions.dismissOpenFormsForSession(currentSessionId, { deferQuestions: inputMode !== 'shell' }),
@@ -411,7 +414,7 @@ export function useComposerSubmission({
         const preparedMentions = readOnSendMentions.prepared;
 
         let queuedMessagesToSend: QueuedMessage[] = [];
-        if (capturedTarget && hasQueuedMessages && !commandPlan) {
+        if (!teamHuman && capturedTarget && hasQueuedMessages && !commandPlan) {
             try {
                 queuedMessagesToSend = await takeForSend(capturedTarget, queuedMessageId);
             } catch (error) {
@@ -438,7 +441,7 @@ export function useComposerSubmission({
             sendMessageOptions = { ...sendMessageOptions, historySubmissions };
         }
 
-        const syntheticParts = isBtwActive ? [] : consumePendingSyntheticParts(mailboxTarget);
+        const syntheticParts = isBtwActive || teamHuman ? [] : consumePendingSyntheticParts(mailboxTarget);
         const consumedDraftTarget = inlineDraftTarget;
         const drafts: InlineCommentDraft[] = consumedDraftTarget
             ? consumeDrafts(consumedDraftTarget)
@@ -492,7 +495,7 @@ export function useComposerSubmission({
                 const { sanitizedText, attachments } = extractInlineFileMentions(text, preparedMentions, attachedFiles);
                 return { text: sanitizedText, attachments };
             },
-            sanitizeAttachments: sanitizeAttachmentsForSend,
+            sanitizeAttachments: teamHuman ? (files) => [...(files ?? [])] : sanitizeAttachmentsForSend,
             collectSkillNames: (text) => collectInlineSkillMentions(text, availableSkillNames),
         });
 
@@ -501,7 +504,7 @@ export function useComposerSubmission({
 
         if (outgoing.isEmpty) return;
 
-        const actionsNote = isBtwActive ? null : planRunningActionsNote(currentSessionId ?? null, collectRunningActions(projectActionsRef.current));
+        const actionsNote = isBtwActive || teamHuman ? null : planRunningActionsNote(currentSessionId ?? null, collectRunningActions(projectActionsRef.current));
         if (actionsNote?.text) additionalParts.push({ text: actionsNote.text, synthetic: true });
 
         if (skillNames.length > 0) {
@@ -543,7 +546,7 @@ export function useComposerSubmission({
             composerRef.current?.blur();
         }
 
-        if (commandPlan?.kind === 'prompt') {
+        if (providerIdToSend && modelIdToSend && commandPlan?.kind === 'prompt') {
             const { name: commandName, argument } = commandPlan.command;
 
             const command = findMagicPromptCommand(commandName);
@@ -608,7 +611,7 @@ export function useComposerSubmission({
 
         scrollToBottom?.();
 
-        if (isBtwActive && btwPanel.pending && currentSessionId && btwComposerSessionId) {
+        if (providerIdToSend && modelIdToSend && isBtwActive && btwPanel.pending && currentSessionId && btwComposerSessionId) {
             const targetDirectory = useSessionUIStore.getState().getDirectoryForSession(currentSessionId)
                 || currentDirectory
                 || null;
@@ -663,7 +666,12 @@ export function useComposerSubmission({
             return;
         }
 
-        const sendPromise = sendMessage(
+        const sendPromise = teamHuman && currentSessionId ? opencodeClient.postTeamMessage({
+            runtimeKey: submitRuntimeKey, isCurrent: isSubmitRuntime, sessionId: currentSessionId,
+            directory: currentSessionDirectoryForSync ?? currentDirectory,
+            text: [primaryText, ...additionalParts.map(part => part.text)].filter(Boolean).join('\n\n'),
+            files: allAttachments.map(file => ({ type: 'file', mime: file.mimeType, filename: file.filename, url: file.dataUrl })),
+        }) : providerIdToSend && modelIdToSend ? sendMessage(
             primaryText,
             providerIdToSend,
             modelIdToSend,
@@ -674,7 +682,7 @@ export function useComposerSubmission({
             variantToSend,
             inputMode,
             sendMessageOptions,
-        );
+        ) : Promise.reject(new Error(t('chat.chatInput.toast.noModelSelected')));
         void sendPromise.then(() => {
             if (deferredQuestions.length > 0 && getRuntimeKey() === submitRuntimeKey) {
                 void sessionActions.deferQuestionsAfterSend(deferredQuestions, sent);

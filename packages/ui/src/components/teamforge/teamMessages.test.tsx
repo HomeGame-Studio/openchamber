@@ -14,12 +14,12 @@ const { createLiveTailStore } = await import('../chat/timeline/liveTailStore');
 
 afterAll(() => dom.restore());
 
-test('an undelivered human inbox message renders immediately without agent activity', async () => {
-    const projected = projectInboxMessage({ type: 'synthetic', delivery: 'steer', payload: {
-        text: 'Hello teammates', metadata: { teamforgeHuman: true, teamforgeAuthor: 'Alice', teamforgeSubject: 'alice' },
-    } }, { sessionID: 'ses_team', messageID: 'msg_human', created: 1000 });
+for (const type of ['synthetic', 'user'] as const) test(`an undelivered ${type} team message renders immediately without agent activity`, async () => {
+    const payload = { text: 'Hello teammates', metadata: { teamforgeHuman: true, teamforgeAuthor: 'Alice', teamforgeSubject: 'alice' } };
+    const item = type === 'synthetic' ? { type, payload } : { type, payload: { ...payload, files: [{ data: 'aGVsbG8=', source: { type: 'uri' as const, uri: 'data:text/plain;base64,aGVsbG8=' }, mime: 'text/plain', name: 'brief.txt' }] } };
+    const projected = projectInboxMessage({ ...item, delivery: 'steer' }, { sessionID: 'ses_team', messageID: 'msg_human', created: 1000 });
     if (!projected) throw new Error('Human inbox item was not projected');
-    expect(projected.info).toMatchObject({ role: 'synthetic', pending: true });
+    expect(projected.info).toMatchObject({ role: type, pending: true });
     const messages: ChatMessageEntry[] = [{ info: projected.info, parts: projected.parts ?? [] }];
     expect(holdPendingSynthetic(messages)).toEqual(messages);
     const projection = projectTurnRecords(messages);

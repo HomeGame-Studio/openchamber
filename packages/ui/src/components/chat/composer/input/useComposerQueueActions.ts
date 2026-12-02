@@ -1,3 +1,4 @@
+import { isTeamChatMessage } from '@/lib/teamforge/submission';
 import type { useI18n } from '@/lib/i18n';
 import type { useComposerSessionScope } from './useComposerSessionScope';
 import type { useComposerSendAvailability } from './useComposerSendAvailability';
@@ -113,7 +114,8 @@ export function useComposerQueueActions({
         const inputSnapshot = getCurrentInputSnapshot();
         if (!inputSnapshot.hasContent || !currentSessionId || !messageQueueTarget) return;
 
-        if (planLocalSlashCommand(inputSnapshot.message, inputMode, hasDrafts, true)
+        if (isTeamChatMessage(currentSessionId, inputSnapshot.message, inputMode)
+            || planLocalSlashCommand(inputSnapshot.message, inputMode, hasDrafts, true)
             || routeGuestSlashCommand(inputSnapshot.message, inputMode, guestCommands)) {
             void handleSubmitRef.current();
             return;

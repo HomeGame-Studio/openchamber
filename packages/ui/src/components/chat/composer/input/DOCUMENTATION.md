@@ -170,3 +170,12 @@ context would change those lifetimes or their update boundaries.
 The composition connects owners without destructuring and reassembling their
 implementation fields. Render helpers consume the same typed slices, keeping
 form and dialog wiring independent of a state's internal declaration order.
+
+### Teamforge channels share the native composer
+
+Authenticated Teamforge context enables plain team messages and file attachments
+through `postTeamMessage` with `resume:false`. Explicit model/agent mentions and
+commands retain native execution. Human messages bypass parallel runs, model
+requirements, agent queue consumption and permission dismissal. Intake, citations,
+inline context, draft clearing and failed-send restoration use the same path.
+Without channel context the native composer behavior is unchanged.

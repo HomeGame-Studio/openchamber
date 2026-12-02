@@ -14,6 +14,7 @@ import type { useComposerDraftText } from './useComposerDraftText';
 import type { useComposerDraftHistory } from './useComposerDraftHistory';
 import type { useComposerAutocompleteState } from './useComposerAutocompleteState';
 import { useUIStore } from '@/stores/useUIStore';
+import { isTeamChatMessage } from '@/lib/teamforge/submission';
 import { shouldSubmitEnter } from '../../composer/keyboardPolicy';
 import { getDropdownNavigationKey } from '@/components/ui/dropdown-navigation';
 import { isIMECompositionEvent } from '@/lib/ime';
@@ -236,7 +237,7 @@ export function createComposerKeyHandler({
             if (pendingFirstSend) return;
 
 
-            const canQueue = !isBtwActive && !isPageWaiting && inputMode === 'normal' && getCurrentInputSnapshot().hasContent && currentSessionId && (currentSessionPhase !== 'idle' || autoReviewRunning);
+            const canQueue = !isTeamChatMessage(currentSessionId, message, inputMode) && !isBtwActive && !isPageWaiting && inputMode === 'normal' && getCurrentInputSnapshot().hasContent && currentSessionId && (currentSessionPhase !== 'idle' || autoReviewRunning);
 
             if (followUpBehavior === 'queue') {
                 if (isCtrlEnter || !canQueue) {

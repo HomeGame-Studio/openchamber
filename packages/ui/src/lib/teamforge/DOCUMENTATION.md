@@ -5,7 +5,8 @@
 This module reads the HomeGame channel gateway's authenticated workspace context.
 OpenCode owns shared conversation storage, inbox ordering, agent execution and
 events. The collaboration UI uses the existing transcript and native agent
-composer. The Vercel control plane owns identity, invitations and channel access.
+composer for both human chat and agent prompts, including its attachment intake,
+model selection, drafts and recovery. The Vercel control plane owns identity, invitations and channel access.
 
 ## Invariants
 
@@ -13,7 +14,8 @@ composer. The Vercel control plane owns identity, invitations and channel access
   404 disables it. Electron, VS Code and Capacitor retain their existing flows.
 - Channel changes navigate to a separate runtime origin. A runtime switch clears
   channel state and rejects pending results from the previous runtime.
-- Human messages are synthetic inbox records with `resume: false`. They appear
+- Human messages use the native prompt inbox with `resume: false` and
+  `metadata.teamforgeHuman`. Older synthetic human records remain readable. They appear
   immediately, remain in shared history, and become context on the next agent turn.
 - The gateway stamps authors from verified membership. Browser author fields are
   never authoritative. Model and GitHub credentials remain outside agent access.
@@ -34,3 +36,12 @@ conversation; members can collapse the sidebar again afterwards.
 OpenCode already persists and broadcasts non-generating context records. Using
 them keeps teammates and agents in one conversation without a second message
 database or polling transcript that can diverge from the agent's context.
+
+### One composer, explicit agent invocation
+
+Plain text and files post to the shared conversation without starting an agent.
+A leading model mention, `@agent` (the selected model), native agent mention or
+command uses native execution. Team posts bypass parallel execution, agent queues
+and permission dismissal. They retain native attachment citations and recovery;
+there is no separate team draft store. The original runtime-generation guard
+travels through asynchronous preparation and the serialized prompt write.

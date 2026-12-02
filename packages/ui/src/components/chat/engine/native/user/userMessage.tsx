@@ -223,7 +223,7 @@ export function createNativeUserMessage(initial: UserMessageInput, initialContex
         previousInput = input;
         const { message, slice } = input;
         const { id, sessionID } = message.info;
-        const pending = input.isPending ?? isWaitingSteer(message.info);
+        const pending = message.info.metadata?.teamforgeHuman === true ? false : input.isPending ?? isWaitingSteer(message.info);
         const creation = createdAtOf(input);
 
         if (!notified && input.animateUserOnMount && deriveMessageRole(message.info).isUser) {

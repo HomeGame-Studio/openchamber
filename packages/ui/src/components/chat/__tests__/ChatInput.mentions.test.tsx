@@ -85,7 +85,17 @@ const responseFor = (input: RequestInfo | URL) => {
   if (path.endsWith('/session-warming')) return Response.json({ revision: 0, enabled: false, minutes: 60, sessions: [] });
   return Response.json({ location, data: [] });
 };
-spyOn(globalThis, 'fetch').mockImplementation(async (input) => responseFor(input));
+const teamRequests: Array<{ path: string; body: { text?: string; resume?: boolean; files?: Array<{ uri: string; name?: string }>; metadata?: { teamforgeHuman?: boolean } } }> = [];
+let failTeamPrompt = false;
+spyOn(globalThis, 'fetch').mockImplementation(async (input, init) => {
+  const request = new Request(input instanceof Request ? input : new URL(String(input), 'http://localhost'), init);
+  const path = new URL(request.url).pathname;
+  if (request.method === 'POST' && path.endsWith('/prompt')) {
+    teamRequests.push({ path, body: await request.json() });
+    if (failTeamPrompt) return Response.json({ error: 'Upload unavailable' }, { status: 500 });
+  }
+  return responseFor(request);
+});
 
 // Match the Vite-only import transforms in the sibling real-composer tests.
 plugin({
@@ -107,6 +117,8 @@ const { EditorView } = await import('@codemirror/view');
 const { I18nProvider } = await import('@/lib/i18n');
 const { ThemeSystemProvider } = await import('@/contexts/ThemeSystemContext');
 const { RuntimeAPIContext } = await import('@/contexts/runtimeAPIContext');
+const { TeamComposer } = await import('../../teamforge/TeamComposer');
+const { useTeamforge } = await import('@/lib/teamforge/context');
 const { ChatInput } = await import('../ChatInput');
 const { SyncProvider } = await import('@/sync/sync-context');
 const { useDirectoryStore } = await import('@/stores/useDirectoryStore');
@@ -114,9 +126,10 @@ const { useConfigStore } = await import('@/stores/useConfigStore');
 const { useGlobalSessionsStore } = await import('@/stores/useGlobalSessionsStore');
 const { useFileSearchStore } = await import('@/stores/useFileSearchStore');
 const { useSessionUIStore } = await import('@/sync/session-ui-store');
+const nativeSendMessage = useSessionUIStore.getState().sendMessage;
 const { useProjectsStore } = await import('@/stores/useProjectsStore');
-const { writeChatDraft } = await import('@/lib/chatDraftPersistence');
-const { getRuntimeKey } = await import('@/lib/runtime-switch');
+const { createChatDraftIdentity, writeChatDraft } = await import('@/lib/chatDraftPersistence');
+const { getRuntimeKey, getRuntimeApiBaseUrl, captureRuntimeInstance, switchRuntimeEndpoint } = await import('@/lib/runtime-switch');
 const { OpenCode } = await import('@opencode/client');
 const { opencodeClient } = await import('@/lib/opencode/client');
 const { useCommandsStore, invalidateCommandsLoadCache } = await import('@/stores/useCommandsStore');
@@ -176,14 +189,20 @@ type ComposerOptions = { startDirectory: string | null; pinned?: boolean; column
 // overlap the next test's, and React then stops rendering inside act() for the rest of the file, so
 // one timeout fails every later test with "did not mount". The next test waits for that body.
 let lastComposer: Promise<void> = Promise.resolve();
-beforeEach(() => lastComposer.catch(() => {}));
-const withComposer = (run: (composer: Composer) => Promise<void>, options?: ComposerOptions) => {
-  lastComposer = mountComposer(run, options);
+beforeEach(async () => {
+  await lastComposer.catch(() => {});
+  useTeamforge.setState({ data: null, runtime: '', failed: false });
+  useSessionUIStore.setState({ sendMessage: nativeSendMessage });
+  teamRequests.length = 0;
+  failTeamPrompt = false;
+});
+const withComposer = (run: (composer: Composer) => Promise<void>, options?: ComposerOptions, team = false) => {
+  lastComposer = mountComposer(run, options, team);
   return lastComposer;
 };
 
 let composerCount = 0;
-const mountComposer = async (run: (composer: Composer) => Promise<void>, options?: ComposerOptions) => {
+const mountComposer = async (run: (composer: Composer) => Promise<void>, options?: ComposerOptions, team = false) => {
   useProjectsStore.setState({ projects: [{ id: 'project', path: DIRECTORY }] });
   const sessionId = `ses_composer_${++composerCount}`;
   useDirectoryStore.setState({ currentDirectory: DIRECTORY });
@@ -205,6 +224,7 @@ const mountComposer = async (run: (composer: Composer) => Promise<void>, options
     }],
   });
   useFileSearchStore.setState({ searchFiles: async () => [] });
+  if (team) await enableTeam(sessionId);
   const container = document.createElement('div');
   document.body.append(container);
   const root = createRoot(container);
@@ -214,7 +234,7 @@ const mountComposer = async (run: (composer: Composer) => Promise<void>, options
         <SyncProvider sdk={sdk} directory={DIRECTORY}>
           <ChatColumnSessionContext.Provider value={options?.pinned || options?.column ? { sessionId, directory: DIRECTORY } : null}>
             <ChatColumnActionsContext.Provider value={{ pinned: Boolean(options?.pinned), openSession: () => {}, openTimelineDialog: () => {}, focusInput: () => {} }}>
-              <ChatInput />
+              <TeamComposer><ChatInput /></TeamComposer>
             </ChatColumnActionsContext.Provider>
           </ChatColumnSessionContext.Provider>
         </SyncProvider>
@@ -671,4 +691,100 @@ test('opening an existing composer leaves command and skill discovery lazy', asy
   } finally {
     commands.mockRestore();
   }
+});
+
+const enableTeam = async (sessionId: string) => act(async () => {
+  useTeamforge.setState({ runtime: getRuntimeKey(), data: {
+    channel: { id: 'team', name: 'General', repo: '' }, channels: [],
+    actor: { name: 'Alice', owner: false }, portal: 'https://teamforge.example', sessionId,
+  } });
+});
+const attachTeamFile = async (sessionId: string) => act(async () => attachmentInput.useInputStore.getState().restoreAttachedFiles([{
+  id: 'team-file', file: new File(['hello'], 'brief.txt', { type: 'text/plain' }), filename: 'brief.txt', mimeType: 'text/plain', size: 5,
+  dataUrl: 'data:text/plain;base64,aGVsbG8=', source: 'local',
+}], createChatDraftIdentity(getRuntimeKey(), DIRECTORY, sessionId)));
+const submitTeam = async (container: HTMLDivElement) => {
+  await act(async () => container.querySelector('form')!.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true })));
+  await settle();
+};
+
+test('one native composer posts team text and files without starting the agent', async () => {
+  await withComposer(async ({ sessionId, container, type, view }) => {
+    await enableTeam(sessionId);
+    await attachTeamFile(sessionId);
+    await type('Here is the brief [brief.txt]');
+    expect(container.textContent).not.toContain('Agent & files');
+    expect(container.textContent).toContain('@agent');
+    await submitTeam(container);
+    expect(teamRequests).toHaveLength(1);
+    expect(teamRequests[0]).toMatchObject({ path: `/api/session/${sessionId}/prompt`, body: {
+      text: 'Here is the brief [brief.txt]', metadata: { teamforgeHuman: true }, resume: false,
+      files: [{ uri: 'data:text/plain;base64,aGVsbG8=', name: 'brief.txt' }],
+    } });
+    expect(view.state.doc.toString()).toBe('');
+    expect(attachmentInput.useInputStore.getState().attachedFiles).toHaveLength(0);
+  }, undefined, true);
+});
+
+test('a model mention uses the agent pipeline with attachments from the same composer', async () => {
+  await withComposer(async ({ sessionId, container, type }) => {
+    await enableTeam(sessionId);
+    await attachTeamFile(sessionId);
+    await type('@agent summarize this file [brief.txt]');
+    await submitTeam(container);
+    expect(teamRequests).toHaveLength(1);
+    expect(teamRequests[0].body.text).toBe('@agent summarize this file [brief.txt]');
+    expect(teamRequests[0].body.resume).not.toBe(false);
+    expect(teamRequests[0].body.files).toMatchObject([{ name: 'brief.txt' }]);
+  }, undefined, true);
+});
+
+test('a failed team send restores its text and attachment', async () => {
+  await withComposer(async ({ sessionId, container, type, view }) => {
+    await enableTeam(sessionId);
+    await attachTeamFile(sessionId);
+    failTeamPrompt = true;
+    await type('Please keep this draft [brief.txt]');
+    await submitTeam(container);
+    expect(teamRequests).toHaveLength(1);
+    expect(view.state.doc.toString()).toBe('Please keep this draft [brief.txt]');
+    expect(attachmentInput.useInputStore.getState().attachedFiles.map(file => file.filename)).toContain('brief.txt');
+  }, undefined, true);
+});
+
+for (const tag of ['@openai/gpt-6-astra', '@anthropic/claude-fable-5.2', '@coder']) test(`${tag} invokes the agent with the attached file`, async () => {
+  await withComposer(async ({ sessionId, container, type }) => {
+    await attachTeamFile(sessionId);
+    await type(`${tag} review [brief.txt]`);
+    await submitTeam(container);
+    expect(teamRequests).toHaveLength(1);
+    expect(teamRequests[0].body.resume).not.toBe(false);
+    expect(teamRequests[0].body.files).toMatchObject([{ name: 'brief.txt' }]);
+  }, undefined, true);
+});
+
+test('team chat does not require a selected model', async () => {
+  await withComposer(async ({ container, type }) => {
+    await act(async () => useConfigStore.setState({ currentProviderId: undefined, currentModelId: undefined }));
+    await type('Hello teammates');
+    await submitTeam(container);
+    expect(teamRequests).toHaveLength(1);
+    expect(teamRequests[0].body.resume).toBe(false);
+  }, undefined, true);
+});
+
+test('a team send prepared before switching away and back cannot reach the server', async () => {
+  const runtimeKey = getRuntimeKey();
+  const apiBaseUrl = getRuntimeApiBaseUrl();
+  const isCurrent = captureRuntimeInstance();
+  switchRuntimeEndpoint({ apiBaseUrl: 'https://other-runtime.test/api' });
+  switchRuntimeEndpoint({ apiBaseUrl, runtimeKey });
+  let rejected = false;
+  try {
+    await opencodeClient.postTeamMessage({ runtimeKey, isCurrent, sessionId: 'ses_stale', text: 'Old draft', files: [] });
+  } catch (error) {
+    rejected = error instanceof Error && error.message.includes('runtime changed');
+  }
+  expect(rejected).toBe(true);
+  expect(teamRequests).toHaveLength(0);
 });

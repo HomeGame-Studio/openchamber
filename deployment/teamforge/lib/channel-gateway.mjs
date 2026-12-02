@@ -114,7 +114,8 @@ export function createChannelGateway(config, { fetchImpl = fetch, upstreamPort =
         const value = JSON.parse(body);
         const item = queuePath ? value.item : value;
         const mention = modelMention(item?.text);
-        if (mention && !syntheticPath) {
+        const human = item?.metadata?.teamforgeHuman === true;
+        if (mention && !syntheticPath && !human) {
           if (!mention.text && !(item.files || item.attachments)?.length) return fail(res, 400, 'Write a task after the model mention.');
           if (queuePath) {
             // Change the queued item's model, never the currently running task.
@@ -131,7 +132,8 @@ export function createChannelGateway(config, { fetchImpl = fetch, upstreamPort =
           value.text = mention.text;
           }
         }
-        if (syntheticPath && value.metadata?.teamforgeHuman === true) value.resume = false;
+        if ((syntheticPath || promptPath) && human) value.resume = false;
+        if (promptPath && !human) value.text = (value.text || '').replace(/^\s*@agent(?=\s|$)/i, '').trim();
         value.metadata = { ...value.metadata, teamforgeAuthor: identity.author, teamforgeSubject: identity.subject };
         if (queuePath && item) {
           item.metadata = { ...item.metadata, teamforgeAuthor: identity.author, teamforgeSubject: identity.subject };

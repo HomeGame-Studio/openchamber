@@ -1,3 +1,4 @@
+import { teamModelTag } from '@/lib/teamforge/submission';
 import type { useComposerSessionScope } from './useComposerSessionScope';
 import type { useComposerSelection } from './useComposerSelection';
 import type { useComposerMentionPaths } from './useComposerMentionPaths';
@@ -44,6 +45,7 @@ export function useComposerMentionAttachments({
     );
 
     const resolveInlineFileMention = React.useCallback((mentionPath: string): { serverPath: string; filename: string; root: string } | null => {
+        if (teamModelTag(composerText.get())?.toLowerCase() === mentionPath.toLowerCase()) return null;
         const isCandidate = isFileMentionCandidate(mentionPath, {
             knownAgentNames: knownAgentNamesRef.current,
             confirmedMentions: confirmedMentionsRef.current,
@@ -68,7 +70,7 @@ export function useComposerMentionAttachments({
             filename: normalizedMentionPath.split('/').filter(Boolean).pop() || normalizedMentionPath,
             root,
         };
-    }, [chatSearchDirectory, confirmedMentionsRef, knownAgentNamesRef]);
+    }, [chatSearchDirectory, confirmedMentionsRef, knownAgentNamesRef, composerText]);
 
     const resolveFileMentionPath = React.useCallback(
         (name: string) => resolveInlineFileMention(name)?.serverPath ?? null,

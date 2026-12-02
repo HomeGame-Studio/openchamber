@@ -43,3 +43,7 @@ read from the store when the overlay opens and watched while it is open.
 The attachment box and scroller are native. The existing attachment tiles,
 measured scrollbar, and selection checkbox still mount in their slots. Shared
 page and rich context previews keep their own renderers.
+
+Teamforge human user messages (`metadata.teamforgeHuman`) render immediately with
+the native attachment UI even while pending in the OpenCode inbox. They do not
+show the "waiting for agent" indicator; live agent activity remains authoritative.

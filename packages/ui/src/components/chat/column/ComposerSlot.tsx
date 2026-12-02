@@ -215,7 +215,7 @@ export const ComposerSlot: React.FC<{
                 <ComposerRecordingSlotContext.Provider value={recordingSlot}>
                     <ComposerPromptReadOnlyContext.Provider value={promptReadOnly}>
                         <div className={promptReadOnly ? 'hidden' : 'contents'}>
-                            <TeamComposer key={currentSessionId ?? "draft"} sessionId={currentSessionId} directory={directory} onSent={scrollToBottomOnSend}>
+                            <TeamComposer>
                             <ChatInput
                                 active={active}
                                 scrollToBottom={scrollToBottomOnSend}
