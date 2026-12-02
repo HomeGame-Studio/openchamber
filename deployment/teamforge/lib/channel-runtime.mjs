@@ -1,6 +1,6 @@
 import { Sandbox } from '@vercel/sandbox';
 import { readFile } from 'node:fs/promises';
-import { agentNetworkPolicy } from './agent-network.mjs';
+import { configureAgentNetwork } from './agent-network.mjs';
 import { repoCloneAuth } from './github-app.mjs';
 import { sealConnection, openConnection } from './github-connection.mjs';
 import { secret, digest, CollaborationError } from './collaboration-store.mjs';
@@ -86,7 +86,7 @@ export async function openChannelRuntime(store, channel, portal) {
     // Also repair already-created workspaces from the original clone-path layout.
     if (channel.repo) await prepareRepository(sandbox, channel.repo);
     const token = openConnection(record.credential, `runtime:${channel.id}`).token;
-    await sandbox.update({ ports: [1024], networkPolicy: agentNetworkPolicy(portal, process.env.AI_GATEWAY_API_KEY) });
+    await configureAgentNetwork(sandbox, portal, process.env.AI_GATEWAY_API_KEY);
     const origin = sandbox.domain(1024);
     await checked(await sandbox.runCommand('bash', ['-lc', 'mkdir -p /home/ubuntu/teamforge-staging; chmod 700 /home/ubuntu/teamforge-staging']), 'Could not prepare protected runtime configuration.');
     await sandbox.writeFiles([

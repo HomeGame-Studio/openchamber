@@ -96,6 +96,10 @@ the same portal after cutover.
 
 ## Agent web access and GitHub publishing
 
+Vercel's subnet API accepts IPv4 CIDRs. The runtime disables IPv6 before
+opening public HTTPS access so unsupported IPv6 rules cannot leave private
+ranges reachable. IPv6-only websites are unavailable in these workspaces.
+
 HomeGame has enabled public HTTPS browsing in channel workspaces. OpenCode's
 existing `webfetch` and `websearch` tools use that connection. The Vercel firewall
 still denies private, loopback, link-local, metadata and multicast destination

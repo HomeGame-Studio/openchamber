@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { once } from 'node:events';
 import { createAgentBroker } from '../lib/agent-broker.mjs';
-import { agentNetworkPolicy } from '../lib/agent-network.mjs';
+import { agentNetworkPolicy, configureAgentNetwork } from '../lib/agent-network.mjs';
 
 const config = { portal: 'https://portal.example', channel: 'channel-a', secret: 'disposable-broker-secret' };
 async function fixture(t, fetchImpl) {
@@ -53,6 +53,37 @@ test('public-domain access retains hidden model credentials and denies private r
   assert.equal(policy.allow['ai-gateway.vercel.sh'][0].transform[0].headers.authorization, 'Bearer disposable-key');
   assert.ok(policy.subnets.deny.includes('169.254.0.0/16'));
   assert.ok(policy.subnets.deny.includes('10.0.0.0/8'));
-  assert.ok(policy.subnets.deny.includes('fc00::/7'));
+  assert.ok(policy.subnets.deny.includes('192.168.0.0/16'));
   assert.equal(agentNetworkPolicy('https://portal.example', 'key', { webEnabled: false }).allow['*'], undefined);
+});
+
+test('public access cannot open if root-controlled IPv6 isolation fails', async () => {
+  let isolated = false;
+  let verified = false;
+  let updates = 0;
+  const sandbox = {
+    asUser(user) {
+      assert.equal(user, 'root');
+      return { async runCommand(command, args) {
+        if (command === 'node') return { exitCode: verified ? 0 : 1 };
+        assert.equal(command, 'sysctl');
+        assert.deepEqual(args, ['-w', 'net.ipv6.conf.all.disable_ipv6=1', 'net.ipv6.conf.default.disable_ipv6=1']);
+        return { exitCode: isolated ? 0 : 1 };
+      } };
+    },
+    async update({ networkPolicy }) {
+      assert.ok(isolated);
+      assert.ok(verified);
+      assert.deepEqual(networkPolicy.allow['*'], []);
+      updates++;
+    },
+  };
+  await assert.rejects(configureAgentNetwork(sandbox, 'https://portal.example', 'test-key'), { status: 503 });
+  assert.equal(updates, 0);
+  isolated = true;
+  await assert.rejects(configureAgentNetwork(sandbox, 'https://portal.example', 'test-key'), { status: 503 });
+  assert.equal(updates, 0);
+  verified = true;
+  await configureAgentNetwork(sandbox, 'https://portal.example', 'test-key');
+  assert.equal(updates, 1);
 });
