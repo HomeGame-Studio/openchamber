@@ -54,6 +54,13 @@ const isHeldHere = (sessionId: string, activeSessionIds: ReadonlySet<string>): b
 );
 
 let inFlight: Promise<void> | null = null;
+let readAgain = false;
+
+export const reseedGlobalSessionStatusFromHost = (): Promise<void> => {
+  if (!inFlight) return seedGlobalSessionStatusFromHost();
+  readAgain = true;
+  return inFlight;
+};
 
 export const seedGlobalSessionStatusFromHost = (): Promise<void> => {
   if (inFlight) return inFlight;
@@ -88,6 +95,9 @@ export const seedGlobalSessionStatusFromHost = (): Promise<void> => {
     if (snapshot.context) seedSessionContextFromHost(new Map(Object.entries(snapshot.context)), contextSince);
   })().finally(() => {
     inFlight = null;
+    if (!readAgain) return;
+    readAgain = false;
+    void seedGlobalSessionStatusFromHost().catch(() => undefined);
   });
   return inFlight;
 };
