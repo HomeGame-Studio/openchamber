@@ -183,6 +183,56 @@ test('a stopped workspace starts OpenChamber as the unprivileged builder', async
   });
   assert.equal(started, true);
 });
+
+function transientHealthFixture({ recovered }) {
+  const events = [];
+  let healthReads = 0;
+  const sandbox = {
+    async runCommand(command) {
+      assert.equal(command.cmd, 'node');
+      const script = command.args[command.args.indexOf('-e') + 1];
+      let exitCode;
+      await vm.runInNewContext(`(async () => { ${script} })()`, {
+        AbortSignal,
+        process: { exit(code) { exitCode = code; } },
+        async fetch(input) {
+          assert.equal(String(input), 'http://127.0.0.1:3000/health');
+          events.push('health');
+          healthReads++;
+          if (healthReads === 1) throw new DOMException('Fixture health deadline', 'TimeoutError');
+          return recovered
+            ? Response.json({ status: 'ok', openchamberVersion: '2.8.2', isOpenCodeReady: true })
+            : Response.json({ error: 'Fixture unavailable' }, { status: 503 });
+        },
+      });
+      assert.ok([0, 1].includes(exitCode), 'health probe must report a success or failure exit code');
+      return { exitCode };
+    },
+    asUser(user) {
+      assert.equal(user, 'builder');
+      return { async runCommand(command) {
+        assert.equal(command.cmd, '/opt/teamforge/current/node_modules/.bin/openchamber');
+        assert.deepEqual(command.args, ['serve', '--port', '3000', '--host', '127.0.0.1']);
+        events.push('start');
+        // The real CLI exits nonzero if an existing instance owns port 3000.
+        return { exitCode: 1 };
+      } };
+    },
+  };
+  return { sandbox, events };
+}
+
+test('a transient health timeout followed by failed start accepts the recovered same-port server', async () => {
+  const fixture = transientHealthFixture({ recovered: true });
+  await ensureOpenChamber(fixture.sandbox);
+  assert.deepEqual(fixture.events, ['health', 'start', 'health']);
+});
+
+test('a failed start retains 503 when the final same-port health check remains unhealthy', async () => {
+  const fixture = transientHealthFixture({ recovered: false });
+  await assert.rejects(ensureOpenChamber(fixture.sandbox), { status: 503, message: 'OpenChamber could not start.' });
+  assert.deepEqual(fixture.events, ['health', 'start', 'health']);
+});
 test('private clones lose their URL credentials and credential helpers before agent access', async t => {
   const root = await mkdtemp(join(tmpdir(), 'teamforge-credentials-'));
   t.after(() => rm(root, { recursive: true, force: true }));

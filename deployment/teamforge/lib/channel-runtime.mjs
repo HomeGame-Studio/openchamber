@@ -50,9 +50,11 @@ async function checked(command, description) {
   return command;
 }
 export async function ensureOpenChamber(sandbox) {
-  const probe = await sandbox.runCommand({ cmd: 'node', args: ['--input-type=module', '-e', 'try { const r=await fetch("http://127.0.0.1:3000/health",{signal:AbortSignal.timeout(3000)}); const h=await r.json(); process.exit(r.ok&&h.openchamberVersion?0:1) } catch { process.exit(1) }'], timeoutMs: 5000 });
-  if (probe.exitCode === 0) return;
-  await checked(await sandbox.asUser('builder').runCommand({ cmd: '/opt/teamforge/current/node_modules/.bin/openchamber', args: ['serve', '--port', '3000', '--host', '127.0.0.1'], cwd: '/vercel/sandbox', env: { HOME: '/home/builder', OPENCHAMBER_RELAY_HOST: 'off', TEAMFORGE_QUIET_SESSION_MOVE: '1' }, timeoutMs: 60000 }), 'OpenChamber could not start.');
+  const probe = () => sandbox.runCommand({ cmd: 'node', args: ['--input-type=module', '-e', 'try { const r=await fetch("http://127.0.0.1:3000/health",{signal:AbortSignal.timeout(3000)}); const h=await r.json(); process.exit(r.ok&&h.openchamberVersion?0:1) } catch { process.exit(1) }'], timeoutMs: 5000 });
+  if ((await probe()).exitCode === 0) return;
+  const started = await sandbox.asUser('builder').runCommand({ cmd: '/opt/teamforge/current/node_modules/.bin/openchamber', args: ['serve', '--port', '3000', '--host', '127.0.0.1'], cwd: '/vercel/sandbox', env: { HOME: '/home/builder', OPENCHAMBER_RELAY_HOST: 'off', TEAMFORGE_QUIET_SESSION_MOVE: '1' }, timeoutMs: 60000 });
+  if (started.exitCode !== 0 && (await probe()).exitCode === 0) return;
+  await checked(started, 'OpenChamber could not start.');
 }
 export async function openChannelRuntime(store, channel, portal, { trustApprovals = {}, deferRepositoryRecovery = false } = {}) {
   const lock = await store.lock(channel.id);
