@@ -93,3 +93,41 @@ the same portal after cutover.
   client connected to a Teamforge workspace uses its existing server APIs.
 - Agent sandbox: existing SQLite history, shared files and model routing stay
   intact. This migration grants no additional database or channel access.
+
+## Agent web access and GitHub publishing
+
+HomeGame has enabled public HTTPS browsing in channel workspaces. OpenCode's
+existing `webfetch` and `websearch` tools use that connection. The Vercel firewall
+still denies private, loopback, link-local, metadata and multicast destination
+ranges. Model headers are injected only for AI Gateway; keys never enter the
+agent environment. This is public web access, not automatic access to private
+SaaS accounts. OpenCode tool policies remain authoritative for agent execution.
+
+`teamforge-github publish` publishes committed work to a `teamforge/<slug>` branch
+and creates or updates a draft PR. `push` publishes only the branch. The agent
+receives the tool instructions in channel context and uses it after a user asks
+to publish. Uncommitted files, symlinks, submodules, credential paths, detected
+secret contents and changes over 100 files or 1 MiB are refused.
+
+The CLI runs as builder and holds no credential. It sends a bounded request to a
+root-owned broker on cloud loopback port 1023, which is not exposed as a Sandbox
+port. The broker authenticates to the portal with the existing runtime credential.
+The portal derives the repository and GitHub account from the channel record,
+checks that its owner remains authorized, and serializes publication with the
+channel lock. Invited channel members can ask the shared agent to publish in
+that repository using its owner's GitHub connection. No client-supplied repository,
+API URL or account changes that grant.
+
+GitHub tokens remain encrypted in server storage and are used only by the portal.
+All GitHub calls stay under the bound repository's REST API prefix, without
+redirects. Publication refuses the default branch, protected branches, stale
+updates to existing branches, force updates, merges and deletions of branches.
+New branches may start from a verified ancestor of the default branch. Existing draft
+PRs are reused. A partial success returns the published branch and commit so the
+CLI can save its anchor and retry the PR without losing the successful push.
+
+This is a Teamforge channel deployment feature. Stock OpenChamber, desktop,
+VS Code, mobile installations and their enterprise policy are unchanged. A
+client connected to this channel uses these same cloud tools. User-authorized
+GitHub publication is a connected-service action; it is not a provider login
+or a new public listener.

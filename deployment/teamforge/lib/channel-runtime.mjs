@@ -1,10 +1,18 @@
 import { Sandbox } from '@vercel/sandbox';
 import { readFile } from 'node:fs/promises';
+import { agentNetworkPolicy } from './agent-network.mjs';
 import { repoCloneAuth } from './github-app.mjs';
 import { sealConnection, openConnection } from './github-connection.mjs';
 import { secret, digest, CollaborationError } from './collaboration-store.mjs';
 
 export const OPENCHAMBER_VERSION = '2.8.2-homegame';
+export const builderContextScript = String.raw`
+const fs = require('node:fs');
+const file = '/home/builder/TEAMFORGE_CONTEXT.md';
+const marker = '\n## Teamforge connected tools\n';
+const previous = fs.existsSync(file) ? fs.readFileSync(file, 'utf8').split(marker)[0] : '';
+fs.writeFileSync(file, previous + marker + process.argv[1]);
+`;
 export const repositoryLayoutScript = `
 const fs = require('node:fs');
 const [source, target] = process.argv.slice(1);
@@ -78,18 +86,16 @@ export async function openChannelRuntime(store, channel, portal) {
     // Also repair already-created workspaces from the original clone-path layout.
     if (channel.repo) await prepareRepository(sandbox, channel.repo);
     const token = openConnection(record.credential, `runtime:${channel.id}`).token;
-    await sandbox.update({ ports: [1024], networkPolicy: { allow: {
-      [new URL(portal).hostname]: [],
-      'ai-gateway.vercel.sh': [{ transform: [{ headers: { 'x-api-key': process.env.AI_GATEWAY_API_KEY, authorization: `Bearer ${process.env.AI_GATEWAY_API_KEY}` } }] }],
-      'registry.npmjs.org': [], 'models.dev': [], 'models.opencode.ai': [],
-    } } });
+    await sandbox.update({ ports: [1024], networkPolicy: agentNetworkPolicy(portal, process.env.AI_GATEWAY_API_KEY) });
     const origin = sandbox.domain(1024);
     await checked(await sandbox.runCommand('bash', ['-lc', 'mkdir -p /home/ubuntu/teamforge-staging; chmod 700 /home/ubuntu/teamforge-staging']), 'Could not prepare protected runtime configuration.');
     await sandbox.writeFiles([
+      { path: '/home/ubuntu/teamforge-staging/agent-broker.mjs', mode: 0o600, content: await readFile(new URL('./agent-broker.mjs', import.meta.url)) },
+      { path: '/home/ubuntu/teamforge-staging/agent-github-cli.mjs', mode: 0o600, content: await readFile(new URL('./agent-github-cli.mjs', import.meta.url)) },
       { path: '/home/ubuntu/teamforge-staging/gateway.mjs', mode: 0o600, content: await readFile(new URL('./channel-gateway.mjs', import.meta.url)) },
       { path: '/home/ubuntu/teamforge-staging/config.json', mode: 0o600, content: JSON.stringify({ channel: channel.id, origin, portal, secret: token }) },
     ]);
-    await checked(await sandbox.runCommand('bash', ['-lc', 'set -e; sudo mv /home/ubuntu/teamforge-staging/gateway.mjs /root/teamforge/gateway.mjs; sudo mv /home/ubuntu/teamforge-staging/config.json /root/teamforge/config.json; sudo chmod 600 /root/teamforge/*; sudo chown root:root /root/teamforge/*; sudo sysctl -w net.ipv4.ip_unprivileged_port_start=1025 >/dev/null']), 'Could not protect the workspace gateway.');
+    await checked(await sandbox.runCommand('bash', ['-lc', 'set -e; sudo mv /home/ubuntu/teamforge-staging/agent-broker.mjs /root/teamforge/agent-broker.mjs; sudo install -o root -g root -m 755 /home/ubuntu/teamforge-staging/agent-github-cli.mjs /usr/local/bin/teamforge-github; sudo rm /home/ubuntu/teamforge-staging/agent-github-cli.mjs; sudo mv /home/ubuntu/teamforge-staging/gateway.mjs /root/teamforge/gateway.mjs; sudo mv /home/ubuntu/teamforge-staging/config.json /root/teamforge/config.json; sudo chmod 600 /root/teamforge/*; sudo chown root:root /root/teamforge/*; sudo sysctl -w net.ipv4.ip_unprivileged_port_start=1025 >/dev/null']), 'Could not protect the workspace gateway.');
     await checked(await sandbox.asUser('root').runCommand({ cmd: 'bash', args: ['-lc', `set -e
 cd /root/teamforge
 version=$(sha256sum gateway.mjs config.json | sha256sum | cut -d ' ' -f 1)
@@ -99,6 +105,20 @@ if [ "$version" != "$previous" ] || ! curl -s --max-time 2 http://127.0.0.1:1024
   nohup node /root/teamforge/gateway.mjs >gateway.log 2>&1 </dev/null &
   printf '%s' "$version" >running-version
 fi`], timeoutMs: 10000 }), 'The workspace gateway could not start.');
+    await checked(await sandbox.asUser('root').runCommand({ cmd: 'bash', args: ['-lc', `set -e
+cd /root/teamforge
+version=$(sha256sum agent-broker.mjs config.json | sha256sum | cut -d ' ' -f 1)
+previous=$(cat agent-broker-version 2>/dev/null || true)
+if [ "$version" != "$previous" ] || ! curl -fs --max-time 2 http://127.0.0.1:1023/health >/dev/null; then
+  pkill -f '^node /root/teamforge/agent-broker.mjs$' || true
+  nohup node /root/teamforge/agent-broker.mjs >agent-broker.log 2>&1 </dev/null &
+  printf '%s' "$version" >agent-broker-version
+fi`], timeoutMs: 10000 }), 'The GitHub publishing tool could not start.');
+    await checked(await sandbox.asUser('builder').runCommand({ cmd: 'node', args: ['-e', builderContextScript, `Public HTTPS websites are available through your webfetch and websearch tools. Read linked documentation and search for current information when needed.
+GitHub publishing uses the connected channel repository. Keep credentials out of files, commands, logs, and messages. Do not run gh auth login or ask the user for a token.
+When the user asks to push or open a PR: make and test the requested change, commit it locally, then run teamforge-github publish --branch teamforge/<task-name> --title "<PR title>" --body-file <description-file>. This publishes the branch and opens a draft PR. For only a branch, use teamforge-github push --branch teamforge/<task-name>. Run teamforge-github --help for syntax. Share the returned PR URL in chat.
+Publish only after the user requests it. Do not publish secrets, merge PRs, change the default branch, force-push, or use another repository. If no repository is connected, ask the owner to connect one from the channel landing page.
+`], timeoutMs: 10000 }), 'Could not update connected-tool instructions.');
     if (record.build !== build.sha256) {
       await installFork(sandbox, build, portal);
       record = { ...record, build: build.sha256 };
@@ -158,7 +178,11 @@ const [portal, hash] = process.argv.slice(1);
   const credential = JSON.parse(fs.readFileSync('/root/teamforge/config.json', 'utf8')).secret;
   const maintenance = async value => fetch('http://127.0.0.1:1024/__teamforge/maintenance?paused=' + value, {method: 'POST', headers: {authorization: 'Bearer ' + credential}, signal: AbortSignal.timeout(10000)});
   try {
-  const paused = await maintenance('1');
+  let paused = await maintenance('1');
+  for (let attempt = 0; paused.status === 409 && attempt < 40; attempt++) {
+    await new Promise(resolve => setTimeout(resolve, 500));
+    paused = await maintenance('1');
+  }
   if (!paused.ok) throw new Error('Workspace requests are still finishing. Retry shortly.');
   await requireIdle();
   const current = '/opt/teamforge/current';

@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { ensureOpenChamber, installFork, repositoryLayoutScript, repositoryCredentialCleanupScript } from '../lib/channel-runtime.mjs';
+import { ensureOpenChamber, installFork, repositoryLayoutScript, repositoryCredentialCleanupScript, builderContextScript } from '../lib/channel-runtime.mjs';
 import { mkdtemp, mkdir, writeFile, readFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -8,7 +8,7 @@ import { execFileSync } from 'node:child_process';
 import * as crypto from 'node:crypto';
 import vm from 'node:vm';
 
-function installerFixture({ failStart = false } = {}) {
+function installerFixture({ failStart = false, pauseStatuses = [200] } = {}) {
   const archive = Buffer.from('synthetic fork archive');
   const hash = crypto.createHash('sha256').update(archive).digest('hex');
   const destination = '/opt/teamforge/releases/' + hash;
@@ -58,6 +58,7 @@ function installerFixture({ failStart = false } = {}) {
           },
           process: { argv: ['node', portal, checksum], exit(code) { exitCode = code; } },
           Buffer, URL, AbortSignal, console: { error() {} },
+          setTimeout(callback, milliseconds) { events.push(['wait', milliseconds]); callback(); },
           async fetch(input, options) {
             const url = new URL(input);
             if (url.pathname === '/health') { events.push(['health']); return Response.json({}); }
@@ -66,8 +67,10 @@ function installerFixture({ failStart = false } = {}) {
             assert.equal(url.pathname, '/__teamforge/maintenance');
             assert.equal(options.method, 'POST');
             assert.equal(options.headers.authorization, 'Bearer test-only-root-credential');
-            events.push([url.searchParams.get('paused') === '1' ? 'pause' : 'unpause']);
-            return new Response('OK');
+            const pausing = url.searchParams.get('paused') === '1';
+            const status = pausing ? pauseStatuses.shift() ?? 200 : 200;
+            events.push([pausing ? 'pause' : 'unpause', status]);
+            return new Response('OK', { status });
           },
         }, { filename: 'channel-installer-fixture.js' });
         return { exitCode };
@@ -106,6 +109,49 @@ test('fork install releases maintenance when replacement startup fails', async (
   assert.ok(events.includes('pause'));
   assert.ok(events.includes('serve'));
   assert.equal(events.at(-1), 'unpause');
+});
+
+test('fork install waits for draining requests before stopping or swapping the running server', async () => {
+  const fixture = installerFixture({ pauseStatuses: [409, 409, 200] });
+  await installFork(fixture.sandbox, { sha256: fixture.hash }, 'https://teamforge.example');
+  const start = fixture.events.findIndex(([name]) => name === 'pause');
+  assert.deepEqual(fixture.events.slice(start), [
+    ['pause', 409], ['wait', 500], ['pause', 409], ['wait', 500], ['pause', 200],
+    ['health'], ['idle'], ['stop'], ['swap'], ['serve'], ['unpause', 200],
+  ]);
+  assert.equal(fixture.links.get(fixture.current), fixture.destination);
+});
+
+test('fork install gives up on a persistent drain conflict without replacing the running server', async () => {
+  const fixture = installerFixture({ pauseStatuses: Array(41).fill(409) });
+  await assert.rejects(installFork(fixture.sandbox, { sha256: fixture.hash }, 'https://teamforge.example'), /Workspace upgrade failed/);
+  assert.equal(fixture.links.get(fixture.current), '/opt/teamforge/releases/previous');
+  assert.equal(fixture.events.filter(([name]) => name === 'pause').length, 41);
+  assert.ok(!fixture.events.some(([name]) => ['stop', 'swap', 'serve'].includes(name)));
+  assert.deepEqual(fixture.events.at(-1), ['unpause', 200]);
+});
+
+test('builder context script preserves channel context and replaces connected-tool instructions idempotently', () => {
+  const file = '/home/builder/TEAMFORGE_CONTEXT.md';
+  const original = '# Channel example\n\nKeep the user context.\n';
+  const files = new Map([[file, original]]);
+  const fs = {
+    existsSync(path) { return files.has(path); },
+    readFileSync(path, encoding) { assert.equal(encoding, 'utf8'); return files.get(path); },
+    writeFileSync(path, content) { assert.equal(path, file); files.set(path, content); },
+  };
+  const run = instructions => vm.runInNewContext(builderContextScript, {
+    require(name) { assert.equal(name, 'node:fs'); return fs; },
+    process: { argv: ['node', instructions] },
+  });
+  run('Old instructions\n');
+  const instructions = 'New instructions with `quotes`, $(), and \'apostrophes\'.\n';
+  run(instructions);
+  run(instructions);
+  assert.equal(files.get(file), original + '\n## Teamforge connected tools\n' + instructions);
+  files.clear();
+  run(instructions);
+  assert.equal(files.get(file), '\n## Teamforge connected tools\n' + instructions);
 });
 
 test('reopening a healthy workspace does not start OpenChamber twice', async () => {

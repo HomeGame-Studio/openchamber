@@ -3,12 +3,14 @@ import { requireAuth } from '../lib/auth.mjs';
 import { acquireCollaborationStore, requireCollaborationStorage, CollaborationError, digest, secret } from '../lib/collaboration-store.mjs';
 import { openChannelRuntime } from '../lib/channel-runtime.mjs';
 import { validateRepoBinding } from '../lib/repo-binding.mjs';
+import { publishGithub } from '../lib/github-publish.mjs';
 import { repoCloneAuth } from '../lib/github-app.mjs';
 
 const portalOrigin = () => process.env.TEAMFORGE_PUBLIC_ORIGIN || 'https://teamforge-tawny-two.vercel.app';
 async function actorFor(userId) {
   const clerk = createClerkClient({ secretKey: process.env.CLERK_SECRET_KEY });
   const user = await clerk.users.getUser(userId);
+  if (user.banned || user.locked) throw new CollaborationError('This account cannot access the workspace. Contact its administrator.', 403);
   const primary = user.primaryEmailAddress;
   if (primary?.verification?.status !== 'verified') throw new CollaborationError('Verify your email before joining this workspace.', 403);
   const email = primary.emailAddress.toLowerCase();
@@ -29,11 +31,21 @@ export default async function handler(req, res) {
     const body = req.body || {};
     const action = req.method === 'GET' ? query.get('action') || 'bootstrap' : body.action;
     const id = req.method === 'GET' ? query.get('channel') : body.channel;
-    if (['exchange', 'authorize', 'workspace'].includes(action)) {
+    if (['exchange', 'authorize', 'workspace', 'github-publish'].includes(action)) {
       if (req.method !== 'POST') throw new CollaborationError('Method not allowed.', 405);
       const record = await store.read(`runtime:${id}`);
       const credential = String(req.headers.authorization || '').replace(/^Bearer /, '');
       if (!record || digest(credential) !== record.secretHash) throw new CollaborationError('Unauthorized runtime.', 401);
+      if (action === 'github-publish') {
+        const channel = await store.channel({ owner: true }, id);
+        const owner = await actorFor(channel.githubUserId);
+        if (!owner.owner) throw new CollaborationError('The channel owner must reconnect GitHub.', 403);
+        await store.channel(owner, id);
+        const lock = await store.lock(id);
+        if (!lock) throw new CollaborationError('Another channel operation is running. Retry shortly.', 409);
+        try { return res.status(200).json(await publishGithub(channel, body.input)); }
+        finally { await store.unlock(id, lock); }
+      }
       if (action === 'exchange') {
         const identity = await store.consume(id, body.token);
         const actor = await actorFor(identity.id);
@@ -95,6 +107,10 @@ export default async function handler(req, res) {
     // Provider errors can include request details. Keep unexpected errors server-side.
     const body = { error: error instanceof CollaborationError || error.code?.startsWith('github_') ? error.message : 'The workspace service could not finish this request. Please retry.' };
     if (error.code?.startsWith('github_')) body.code = error.code;
+    if (error.code?.startsWith('github_publish_') && /^teamforge\/[a-zA-Z0-9][a-zA-Z0-9._-]{0,99}$/.test(error.branch || '') && /^[a-f0-9]{40}$/.test(error.commit || '')) {
+      body.branch = error.branch;
+      body.commit = error.commit;
+    }
     return res.status(status).json(body);
   } finally {
     try { await operation?.release(); }

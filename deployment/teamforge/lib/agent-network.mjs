@@ -1,0 +1,15 @@
+export function agentNetworkPolicy(portal, gatewayKey, { webEnabled = true } = {}) {
+  const allow = {
+      [new URL(portal).hostname]: [],
+      'ai-gateway.vercel.sh': [{ transform: [{ headers: { 'x-api-key': gatewayKey, authorization: `Bearer ${gatewayKey}` } }] }],
+      'registry.npmjs.org': [], 'models.dev': [], 'models.opencode.ai': [],
+  };
+  if (webEnabled) allow['*'] = [];
+  return { allow,
+    subnets: { deny: [
+      '0.0.0.0/8', '10.0.0.0/8', '100.64.0.0/10', '127.0.0.0/8', '169.254.0.0/16',
+      '172.16.0.0/12', '192.168.0.0/16', '224.0.0.0/4', '240.0.0.0/4',
+      '::/128', '::1/128', 'fc00::/7', 'fe80::/10', 'ff00::/8',
+    ] },
+  };
+}
