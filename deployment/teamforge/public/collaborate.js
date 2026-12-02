@@ -169,7 +169,7 @@ async function boot() {
     if (!state.clerk.isSignedIn) { $('#sign-in').textContent = ''; state.clerk.mountSignIn($('#sign-in'), { routing: 'hash', forceRedirectUrl: location.href.split('#')[0] }); return; }
     const result = await api('bootstrap', {}, 'GET'); state.actor = result.actor; state.channels = result.channels; state.removedChannels = result.removedChannels || [];
     const invite = new URL(location.href).searchParams.get('invite');
-    if (invite) { const accepted = await api('accept', { token: invite }); if (!state.channels.some(row => row.id === accepted.channel.id)) state.channels.push(accepted.channel); history.replaceState({}, '', '/collaborate.html'); }
+    if (invite) { const accepted = await api('accept', { token: invite }); const destination = accepted.channel.removedAt ? state.removedChannels : state.channels; if (!destination.some(row => row.id === accepted.channel.id)) destination.push(accepted.channel); history.replaceState({}, '', '/collaborate.html'); }
     $('#auth').hidden = true; $('#app').hidden = false; $('#user').textContent = state.actor.name;
     $('#github-account').hidden = false; $('#add-channel').hidden = !canManage(); $('#empty-create').hidden = !canManage();
     renderChannels(); if (state.channels.length || state.removedChannels.length) {
