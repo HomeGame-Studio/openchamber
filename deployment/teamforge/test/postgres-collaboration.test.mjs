@@ -209,6 +209,36 @@ test('Postgres collaboration contracts', { skip: !process.env.TEAMFORGE_TEST_DAT
     assert.deepEqual(await store.messages(owner, channel.id), messages);
   });
 
+  await t.test('shared skills persist, enforce both channel memberships, and reject stale edits', async () => {
+    const source = await create('skill-source'); const target = await create('skill-target');
+    await join(source);
+    const definition = { name: 'review-pr', description: 'Review changes', instructions: 'Inspect the diff and tests.' };
+    const skill = await store.saveSkill(alice, source.id, definition);
+    assert.deepEqual(await postgresCollaborationStore(pool, ephemeral).skills(alice, source.id), [skill]);
+    await assert.rejects(store.skills(bob, source.id), status(404));
+    await assert.rejects(store.saveSkill(bob, source.id, definition), status(404));
+    await assert.rejects(store.saveSkill(alice, source.id, { ...definition, name: '../escape' }), status(400));
+    await assert.rejects(store.shareSkill(alice, source.id, { id: skill.id, revision: skill.revision, target: target.id }), status(404));
+    await join(target);
+    const copy = await store.shareSkill(alice, source.id, { id: skill.id, revision: skill.revision, target: target.id });
+    assert.notEqual(copy.id, skill.id); assert.equal(copy.instructions, skill.instructions);
+    await assert.rejects(store.shareSkill(alice, source.id, { id: skill.id, revision: skill.revision, target: target.id }), status(409));
+    const outcomes = await Promise.allSettled([
+      store.saveSkill(alice, source.id, { ...skill, instructions: 'First edit' }),
+      store.saveSkill(owner, source.id, { ...skill, instructions: 'Second edit' }),
+    ]);
+    assert.equal(outcomes.filter(result => result.status === 'fulfilled').length, 1);
+    assert.ok(outcomes.some(result => result.status === 'rejected' && status(409)(result.reason)));
+    const latest = (await store.skills(alice, source.id))[0];
+    await assert.rejects(store.deleteSkill(alice, source.id, skill), status(409));
+    await store.deleteSkill(alice, source.id, latest);
+    assert.deepEqual(await store.skills(alice, source.id), []);
+    assert.deepEqual(await store.skills(alice, target.id), [copy]);
+    await store.revoke(owner, target.id, alice.id);
+    await assert.rejects(store.skills(alice, target.id), status(404));
+    await assert.rejects(store.deleteSkill(alice, target.id, copy), status(404));
+  });
+
   await t.test('runtime JSON stays in SQL while sessions, tickets, locks and other prefixes stay ephemeral', async () => {
     const channel = await create('runtime');
     const runtime = { name: 'vm-test', status: 'running', credential: { ciphertext: 'test-only-encrypted-value' }, createdAt: 123, nested: { keep: [1, null, true] } };

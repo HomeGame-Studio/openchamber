@@ -53,3 +53,15 @@ CREATE TABLE IF NOT EXISTS tf_runtimes (
   channel_id text PRIMARY KEY REFERENCES tf_channels(id) ON DELETE CASCADE,
   data jsonb NOT NULL
 );
+
+CREATE TABLE IF NOT EXISTS tf_skills (
+  id text PRIMARY KEY,
+  channel_id text NOT NULL REFERENCES tf_channels(id) ON DELETE CASCADE,
+  name text NOT NULL,
+  description text NOT NULL,
+  instructions text NOT NULL,
+  revision integer NOT NULL DEFAULT 1,
+  updated_by text NOT NULL,
+  updated_at bigint NOT NULL,
+  UNIQUE (channel_id, name)
+);

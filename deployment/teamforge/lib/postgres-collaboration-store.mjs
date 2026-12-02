@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import { z } from 'zod';
+import { channelSkills } from './channel-skills.mjs';
 import { CollaborationError, digest, secret, validateChannel } from './collaboration-types.mjs';
 
 const day = 86400000;
@@ -48,6 +49,7 @@ export function postgresCollaborationStore(pool, ephemeralStore) {
     return channelRow(row);
   }
   const store = {
+    ...channelSkills(pool, channel, transaction),
     key: suffix => ephemeralStore.key(suffix),
     async read(suffix) {
       if (!suffix.startsWith('runtime:')) return ephemeralStore.read(suffix);

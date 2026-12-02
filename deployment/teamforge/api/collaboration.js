@@ -32,7 +32,7 @@ export default async function handler(req, res) {
     const body = req.body || {};
     const action = req.method === 'GET' ? query.get('action') || 'bootstrap' : body.action;
     const id = req.method === 'GET' ? query.get('channel') : body.channel;
-    if (['exchange', 'authorize', 'workspace', 'github-publish'].includes(action)) {
+    if (['exchange', 'authorize', 'workspace', 'github-publish', 'runtime-skills'].includes(action)) {
       if (req.method !== 'POST') throw new CollaborationError('Method not allowed.', 405);
       const record = await store.read(`runtime:${id}`);
       const credential = String(req.headers.authorization || '').replace(/^Bearer /, '');
@@ -65,6 +65,7 @@ export default async function handler(req, res) {
       if (!session || session.channel !== id) throw new CollaborationError('Session expired.', 401);
       const actor = session.actor;
       const channel = await store.channel(actor, id);
+      if (action === 'runtime-skills') return res.status(200).json({ skills: await store.skills(actor, id) });
       if (action === 'workspace') return res.status(200).json({ channel: { ...channel, directory: record.directory || '/vercel/sandbox' }, channels: await store.list(actor), actor: { name: actor.name, owner: actor.owner } });
       return res.status(200).json({ ok: true, author: actor.name, subject: actor.id });
     }
@@ -72,6 +73,10 @@ export default async function handler(req, res) {
     if (!auth.ok || auth.preview) throw new CollaborationError(auth.error || 'Sign in to Teamforge.', auth.status || 401);
     if (req.method !== 'GET' && req.headers.origin !== portalOrigin()) throw new CollaborationError('Open Teamforge from its workspace address and retry.', 403);
     const actor = await actorFor(auth.userId);
+    if (action === 'skills' && req.method === 'GET') return res.status(200).json({ skills: await store.skills(actor, id) });
+    if (action === 'save-skill' && req.method === 'POST') return res.status(200).json({ skill: await store.saveSkill(actor, id, body.skill || {}) });
+    if (action === 'delete-skill' && req.method === 'POST') { await store.deleteSkill(actor, id, body); return res.status(200).json({ ok: true }); }
+    if (action === 'share-skill' && req.method === 'POST') return res.status(200).json({ skill: await store.shareSkill(actor, id, body) });
     if (action === 'bootstrap') return res.status(200).json({ actor, channels: await store.list(actor) });
     if (action === 'create' && req.method === 'POST') {
       if (!actor.owner) throw new CollaborationError('Only the owner can create channels.', 403);

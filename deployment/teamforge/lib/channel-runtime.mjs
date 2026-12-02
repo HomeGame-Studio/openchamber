@@ -10,6 +10,14 @@ import { sealConnection, openConnection } from './github-connection.mjs';
 import { secret, digest, CollaborationError } from './collaboration-store.mjs';
 
 export const OPENCHAMBER_VERSION = '2.8.2-homegame';
+export const sharedSkillsConfigScript = String.raw`
+const fs = require('node:fs');
+const path = '/home/builder/.config/opencode/opencode.json';
+const config = JSON.parse(fs.readFileSync(path, 'utf8'));
+const root = '/opt/teamforge/shared-skills';
+config.skills = { ...config.skills, paths: [...new Set([...(config.skills?.paths || []), root])] };
+fs.writeFileSync(path, JSON.stringify(config));
+`;
 export const builderContextScript = String.raw`
 const fs = require('node:fs');
 const file = '/home/builder/TEAMFORGE_CONTEXT.md';
@@ -82,6 +90,7 @@ export async function openChannelRuntime(store, channel, portal, { trustApproval
       const config = {
         $schema: 'https://opencode.ai/config.json', enabled_providers: ['vercel'], model: 'vercel/anthropic/claude-sonnet-4.6',
         provider: { vercel: { options: { apiKey: 'teamforge-brokered' } } }, instructions: ['/home/builder/TEAMFORGE_CONTEXT.md'],
+        skills: { paths: ['/opt/teamforge/shared-skills'] },
       };
       await sandbox.asUser('builder').writeFiles([
         { path: '/home/builder/.config/opencode/opencode.json', content: JSON.stringify(config) },
@@ -95,17 +104,20 @@ export async function openChannelRuntime(store, channel, portal, { trustApproval
     await configureAgentNetwork(sandbox, portal, process.env.AI_GATEWAY_API_KEY);
     await provisionArtifactTools(sandbox);
     const origin = sandbox.domain(1024);
+    await checked(await sandbox.asUser('root').runCommand({ cmd: 'install', args: ['-d', '-o', 'root', '-g', 'root', '-m', '755', '/opt/teamforge/shared-skills'] }), 'Could not prepare shared skills.');
+    await checked(await sandbox.asUser('builder').runCommand({ cmd: 'node', args: ['-e', sharedSkillsConfigScript] }), 'Could not configure shared skills.');
     await checked(await sandbox.runCommand('bash', ['-lc', 'mkdir -p /home/ubuntu/teamforge-staging; chmod 700 /home/ubuntu/teamforge-staging']), 'Could not prepare protected runtime configuration.');
     await sandbox.writeFiles([
       { path: '/home/ubuntu/teamforge-staging/agent-broker.mjs', mode: 0o600, content: await readFile(new URL('./agent-broker.mjs', import.meta.url)) },
       { path: '/home/ubuntu/teamforge-staging/agent-github-cli.mjs', mode: 0o600, content: await readFile(new URL('./agent-github-cli.mjs', import.meta.url)) },
       { path: '/home/ubuntu/teamforge-staging/gateway.mjs', mode: 0o600, content: await readFile(new URL('./channel-gateway.mjs', import.meta.url)) },
-      { path: '/home/ubuntu/teamforge-staging/config.json', mode: 0o600, content: JSON.stringify({ channel: channel.id, origin, portal, secret: token }) },
+      { path: '/home/ubuntu/teamforge-staging/shared-skills.mjs', mode: 0o600, content: await readFile(new URL('./shared-skills.mjs', import.meta.url)) },
+      { path: '/home/ubuntu/teamforge-staging/config.json', mode: 0o600, content: JSON.stringify({ channel: channel.id, origin, portal, secret: token, sharedSkills: true }) },
     ]);
-    await checked(await sandbox.runCommand('bash', ['-lc', 'set -e; sudo mv /home/ubuntu/teamforge-staging/agent-broker.mjs /root/teamforge/agent-broker.mjs; sudo install -o root -g root -m 755 /home/ubuntu/teamforge-staging/agent-github-cli.mjs /usr/local/bin/teamforge-github; sudo rm /home/ubuntu/teamforge-staging/agent-github-cli.mjs; sudo mv /home/ubuntu/teamforge-staging/gateway.mjs /root/teamforge/gateway.mjs; sudo mv /home/ubuntu/teamforge-staging/config.json /root/teamforge/config.json; sudo chmod 600 /root/teamforge/*; sudo chown root:root /root/teamforge/*; sudo sysctl -w net.ipv4.ip_unprivileged_port_start=1025 >/dev/null']), 'Could not protect the workspace gateway.');
+    await checked(await sandbox.runCommand('bash', ['-lc', 'set -e; sudo mv /home/ubuntu/teamforge-staging/agent-broker.mjs /root/teamforge/agent-broker.mjs; sudo install -o root -g root -m 755 /home/ubuntu/teamforge-staging/agent-github-cli.mjs /usr/local/bin/teamforge-github; sudo rm /home/ubuntu/teamforge-staging/agent-github-cli.mjs; sudo mv /home/ubuntu/teamforge-staging/gateway.mjs /root/teamforge/gateway.mjs; sudo mv /home/ubuntu/teamforge-staging/shared-skills.mjs /root/teamforge/shared-skills.mjs; sudo mv /home/ubuntu/teamforge-staging/config.json /root/teamforge/config.json; sudo chmod 600 /root/teamforge/*; sudo chown root:root /root/teamforge/*; sudo sysctl -w net.ipv4.ip_unprivileged_port_start=1025 >/dev/null']), 'Could not protect the workspace gateway.');
     await checked(await sandbox.asUser('root').runCommand({ cmd: 'bash', args: ['-lc', `set -e
 cd /root/teamforge
-version=$(sha256sum gateway.mjs config.json | sha256sum | cut -d ' ' -f 1)
+version=$(sha256sum gateway.mjs shared-skills.mjs config.json | sha256sum | cut -d ' ' -f 1)
 previous=$(cat running-version 2>/dev/null || true)
 if [ "$version" != "$previous" ] || ! curl -s --max-time 2 http://127.0.0.1:1024/ >/dev/null; then
   pkill -f '^node /root/teamforge/gateway.mjs$' || true

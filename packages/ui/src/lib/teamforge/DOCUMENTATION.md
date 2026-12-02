@@ -24,6 +24,17 @@ model selection, drafts and recovery. The Vercel control plane owns identity, in
   never authoritative. Model and GitHub credentials remain outside agent access.
 - Agent activity continues to come from OpenCode's execution events. Human chat
   cannot create a thinking indicator.
+- The composer’s Skills link opens the selected channel’s library in the portal.
+  Shared `team-*` skills use OpenCode’s existing `$` picker and skill loader.
+  The portal stores definitions in PostgreSQL; sandbox copies are read-only to
+  agents and refresh before skill discovery and prompt submission.
+
+### Why sharing creates a copy
+
+Channel membership is the visibility boundary. Sharing requires access to both
+channels and copies a specific revision; later private edits do not propagate
+to another channel. Edits and deletion require the revision the editor loaded,
+so a teammate’s changes cannot be silently overwritten.
 
 ## Decisions
 

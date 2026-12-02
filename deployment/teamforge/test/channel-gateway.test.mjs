@@ -9,6 +9,48 @@ test('model mentions route aliases and exact provider/model ids', () => {
   assert.deepEqual(modelMention('@openai/gpt-5.4 build this'), { model: 'openai/gpt-5.4', text: 'build this' });
   assert.equal(modelMention('ask @someone about this'), null);
 });
+test('shared skills sync before native discovery and prompts, and a failed load does not forward the prompt', async t => {
+  let offline = false; let forwarded = 0; const materialized = []; const catalogDirectories = [];
+  const token = 's'.repeat(43);
+  const skill = { name: 'review-pr', description: 'Review', instructions: 'Check tests' };
+  const upstream = http.createServer((req, res) => {
+    res.setHeader('content-type', 'application/json');
+    if (req.url === '/api/session/ses_test') return res.end(JSON.stringify({ data: { location: { directory: '/repo' } } }));
+    if (new URL(req.url, 'http://localhost').pathname === '/api/skill') {
+      catalogDirectories.push(decodeURIComponent(req.headers['x-opencode-directory']));
+      return res.end(JSON.stringify({ data: [{ name: 'team-review-pr', description: skill.description, content: skill.instructions, path: '/opt/teamforge/shared-skills/team-review-pr/SKILL.md' }] }));
+    }
+    forwarded++; res.end('{"ok":true}');
+  });
+  await new Promise(resolve => upstream.listen(0, '127.0.0.1', resolve));
+  const gateway = createChannelGateway({ channel: 'one', origin: 'https://room.vercel.run', portal: 'https://teamforge.example', secret: 'root-only', sharedSkills: true }, {
+    upstreamPort: upstream.address().port,
+    materialize: async skills => materialized.push(skills),
+    fetchImpl: async (url, options) => {
+      if (url.startsWith('http://127.0.0.1:')) return fetch(url, options);
+      const value = JSON.parse(options.body);
+      if (value.action === 'runtime-skills') {
+        if (offline) return Response.json({ error: 'Unavailable' }, { status: 503 });
+        return Response.json({ skills: [skill] });
+      }
+      return Response.json({ author: 'Alice', subject: 'alice' });
+    },
+  });
+  await new Promise(resolve => gateway.server.listen(0, '127.0.0.1', resolve));
+  t.after(async () => { await gateway.close(); upstream.closeAllConnections(); await new Promise(resolve => upstream.close(resolve)); });
+  const url = `http://127.0.0.1:${gateway.server.address().port}`;
+  const headers = { cookie: '__Host-teamforge=' + token, origin: 'https://room.vercel.run', 'content-type': 'application/json', 'x-opencode-directory': '/repo' };
+  assert.equal((await fetch(url + '/api/config/skills', { headers })).status, 200);
+  assert.equal(materialized.length, 1); assert.equal(forwarded, 1);
+  assert.equal((await fetch(url + '/api/session/ses_test/prompt', { method: 'POST', headers, body: JSON.stringify({ text: '@agent $team-review-pr review this' }) })).status, 200);
+  assert.equal(materialized.length, 2); assert.equal(forwarded, 2);
+  offline = true;
+  assert.equal((await fetch(url + '/api/session/ses_test/prompt', { method: 'POST', headers, body: '{}' })).status, 503);
+  assert.equal(forwarded, 2); assert.equal(materialized.length, 2);
+  offline = false;
+  assert.equal((await fetch(url + '/api/skill?location%5Bdirectory%5D=%2Fother%20repo', { headers })).status, 200);
+  assert.deepEqual(catalogDirectories.slice(-2), ['/other repo', '/other repo']);
+});
 test('gateway requires channel access, isolates credentials, and rewrites a tagged prompt', async t => {
   const requests = []; let revoked = false;
   const token = 'a'.repeat(43);

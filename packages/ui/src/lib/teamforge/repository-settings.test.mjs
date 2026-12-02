@@ -27,7 +27,8 @@ if (!vm.SourceTextModule) {
     } });
     const page = new vm.SourceTextModule(await readFile(new URL('../../../../../deployment/teamforge/public/collaborate.js', import.meta.url), 'utf8'), { context });
     const github = new vm.SourceTextModule(await readFile(new URL('../../../../../deployment/teamforge/public/collaborate-github.js', import.meta.url), 'utf8'), { context });
-    await page.link(() => github); await page.evaluate();
+    const skills = new vm.SourceTextModule(await readFile(new URL('../../../../../deployment/teamforge/public/collaborate-skills.js', import.meta.url), 'utf8'), { context });
+    await page.link(specifier => specifier === './collaborate-github.js' ? github : skills); await page.evaluate();
     const state = page.namespace.state;
     state.actor = { owner: true }; state.clerk = { session: { getToken: async () => 'test-session' } };
     state.channels = [{ id: 'one', name: 'first', repo: 'HomeGame-Studio/shared', context: 'Existing context' }, { id: 'two', name: 'second', repo: 'HomeGame-Studio/shared' }];

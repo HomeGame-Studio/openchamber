@@ -3,6 +3,7 @@
 import http from 'node:http';
 import { readFile } from 'node:fs/promises';
 import { pathToFileURL } from 'node:url';
+import { sharedSkillSync, materializeSkills, waitForSkillCatalog } from './shared-skills.mjs';
 
 const cookieName = '__Host-teamforge';
 const hop = new Set(['host', 'authorization', 'cookie', 'origin', 'connection', 'upgrade', 'proxy-authorization', 'proxy-connection', 'forwarded', 'expect']);
@@ -25,7 +26,7 @@ export function upstreamHeaders(headers, websocket = false) {
 function sessionToken(request) {
   return String(request.headers.cookie || '').split(';').map(x => x.trim()).find(x => x.startsWith(cookieName + '='))?.slice(cookieName.length + 1) || '';
 }
-export function createChannelGateway(config, { fetchImpl = fetch, upstreamPort = 3000 } = {}) {
+export function createChannelGateway(config, { fetchImpl = fetch, upstreamPort = 3000, materialize = materializeSkills } = {}) {
   const origin = new URL(config.origin).origin;
   const portal = new URL(config.portal).origin;
   const sockets = new Set();
@@ -33,6 +34,7 @@ export function createChannelGateway(config, { fetchImpl = fetch, upstreamPort =
   let mutations = 0;
   const paused = () => pausedUntil > Date.now();
   let sharedSession;
+  const syncSkills = sharedSkillSync(token => authorize('runtime-skills', token), materialize);
   async function channelSession(channel) {
     if (!sharedSession) sharedSession = (async () => {
       let cursor;
@@ -116,6 +118,36 @@ export function createChannelGateway(config, { fetchImpl = fetch, upstreamPort =
       const token = sessionToken(req);
       const identity = await authorize('authorize', token);
       if (res.destroyed) return;
+      const pathname = new URL(req.url, origin).pathname;
+      let upstreamPath = req.url;
+      let skillsDirectory;
+      if (config.sharedSkills && ((req.method === 'GET' && (pathname.startsWith('/api/config/skills') || pathname === '/api/skill')) ||
+        (req.method === 'POST' && (/^\/api\/session\/[^/]+\/prompt$/.test(pathname) || /^\/api\/message-queue\/sessions\/[^/]+\/items$/.test(pathname))))) {
+        try {
+          const session = /^\/api\/(?:session|message-queue\/sessions)\/([^/]+)\//.exec(pathname);
+          const requested = new URL(req.url, origin);
+          let directory = requested.searchParams.get('location[directory]') || req.headers['x-opencode-directory'] || requested.searchParams.get('directory');
+          if (session) {
+            const response = await fetchImpl(`http://127.0.0.1:${upstreamPort}/api/session/${session[1]}`, { signal: AbortSignal.timeout(8000) });
+            if (!response.ok) throw new Error('Session unavailable');
+            const value = await response.json(); directory = (value.data || value).location?.directory;
+          }
+          if (!directory) directory = (await authorize('workspace', token)).channel.directory || '/vercel/sandbox';
+          else if (!directory.startsWith('/')) directory = decodeURIComponent(directory);
+          if (req.method === 'GET') {
+            skillsDirectory = directory;
+            requested.searchParams.set('directory', directory);
+            requested.searchParams.set('location[directory]', directory);
+            upstreamPath = requested.pathname + requested.search;
+          }
+          await syncSkills(token, skills => waitForSkillCatalog(skills, async signal => {
+            const response = await fetchImpl(`http://127.0.0.1:${upstreamPort}/api/skill`, { headers: { 'x-opencode-directory': encodeURIComponent(directory) }, signal });
+            if (!response.ok) throw new Error('Skill catalog unavailable');
+            return response.json();
+          }));
+        }
+        catch { return fail(res, 503, 'Shared skills could not be loaded. Your draft is preserved; retry shortly.'); }
+      }
       if (req.url === '/api/teamforge/context' && req.method === 'GET') {
         const workspace = await authorize('workspace', token);
         const project = row => ({ id: row.id, name: row.name, repo: row.repo, directory: row.directory });
@@ -126,6 +158,7 @@ export function createChannelGateway(config, { fetchImpl = fetch, upstreamPort =
       if (paused() && !['GET', 'HEAD'].includes(req.method)) return fail(res, 503, 'This workspace is upgrading. Retry in a moment; your draft is preserved.');
       if (!['GET', 'HEAD'].includes(req.method)) { mutations++; mutation = true; }
       const headers = upstreamHeaders(req.headers);
+      if (skillsDirectory) headers['x-opencode-directory'] = encodeURIComponent(skillsDirectory);
       headers.host = `127.0.0.1:${upstreamPort}`;
       headers.origin = `http://127.0.0.1:${upstreamPort}`;
       let promptBody;
@@ -170,7 +203,7 @@ export function createChannelGateway(config, { fetchImpl = fetch, upstreamPort =
         promptBody = Buffer.from(JSON.stringify(value));
         headers['content-length'] = String(promptBody.length); delete headers['transfer-encoding'];
       }
-      upstream = http.request({ hostname: '127.0.0.1', port: upstreamPort, path: req.url, method: req.method, headers }, response => {
+      upstream = http.request({ hostname: '127.0.0.1', port: upstreamPort, path: upstreamPath, method: req.method, headers }, response => {
         upstreamResponse = response;
         response.once('end', finish);
         response.once('aborted', upstreamFailed);

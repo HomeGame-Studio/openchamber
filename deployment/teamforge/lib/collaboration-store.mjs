@@ -18,6 +18,10 @@ export function redisCollaborationStore(command = redisCommand, prefix = 'teamfo
   const owner = actor => { if (!actor.owner) throw new CollaborationError('Only the workspace owner can do that.', 403); };
   return {
     read, write, key, channel,
+    async skills() { throw new CollaborationError('Shared skills require PostgreSQL storage.', 503); },
+    async saveSkill() { throw new CollaborationError('Shared skills require PostgreSQL storage.', 503); },
+    async deleteSkill() { throw new CollaborationError('Shared skills require PostgreSQL storage.', 503); },
+    async shareSkill() { throw new CollaborationError('Shared skills require PostgreSQL storage.', 503); },
     async list(actor) {
       const ids = await command(['SMEMBERS', key('channels')]) || [];
       const rows = await Promise.all(ids.map(async id => { try { return await channel(actor, id); } catch (e) { if (e.status === 404) return null; throw e; } }));

@@ -1,4 +1,5 @@
 import { githubConnection } from './collaborate-github.js';
+import { channelSkillsDialog } from './collaborate-skills.js';
 const $ = selector => document.querySelector(selector);
 export const state = { clerk: null, actor: null, channels: [], channel: null, poll: null, opening: false, messages: '' };
 const escape = value => String(value).replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;').replaceAll('"', '&quot;').replaceAll("'", '&#39;');
@@ -33,6 +34,7 @@ async function selectChannel(id) {
   $('#workspace').hidden = true; $('#empty').hidden = false;
   $('#empty-create').hidden = true; $('#open-workspace').disabled = false; $('#members').disabled = false;
   $('#invite').hidden = !state.actor.owner; $('#repository').hidden = !state.actor.owner;
+  $('#skills').disabled = false;
   $('#messages').textContent = 'Loading messages…';
   await refreshMessages(id);
 }
@@ -109,6 +111,8 @@ function repositorySettings() {
 }
 $('#dialog').addEventListener('close', () => githubPanel?.close());
 $('#repository').onclick = repositorySettings;
+const openSkills = () => channelSkillsDialog({ channel: state.channel, channels: state.channels, api, dialog, container: $('#dialog-content') });
+$('#skills').onclick = openSkills;
 $('#github-account').onclick = () => {
   dialog('GitHub connection', '<div class="github-connection" id="github-connection"></div>');
   githubPanel = githubConnection($('#github-connection'), () => state.clerk.session?.getToken());
@@ -151,6 +155,7 @@ async function boot() {
       const query = new URL(location.href).searchParams;
       const selected = state.channels.find(row => row.id === query.get('channel')) || state.channels[0];
       await selectChannel(selected.id);
+      if (query.get('skills') === '1') await openSkills();
       if (query.get('open') === '1') await launch();
     }
     else if (!state.actor.owner) $('#empty-copy').textContent = 'Ask the workspace owner for a channel invitation.';
