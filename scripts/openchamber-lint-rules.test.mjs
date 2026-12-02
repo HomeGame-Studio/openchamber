@@ -160,6 +160,8 @@ const FILES = {
     "runInNewContext(await readFile(new URL('plugin/index.js', examples), 'utf8'), {});",
     "import { stripTypeScriptTypes } from 'node:module';",
     "stripTypeScriptTypes(await readFile(new URL('plugin/index.ts', examples), 'utf8'));",
+    "import vm from 'node:vm';",
+    "new vm.SourceTextModule(await readFile(new URL('plugin/index.js', examples), 'utf8'));",
   ],
   'scripts/review.test.mjs': [
     "import fs from 'node:fs';",

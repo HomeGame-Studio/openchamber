@@ -1,3 +1,4 @@
+import { setChannelRepository, boundPublishInput } from '../lib/channel-repository.mjs';
 import { createClerkClient } from '@clerk/backend';
 import { requireAuth } from '../lib/auth.mjs';
 import { acquireCollaborationStore, requireCollaborationStorage, CollaborationError, digest, secret } from '../lib/collaboration-store.mjs';
@@ -36,6 +37,7 @@ export default async function handler(req, res) {
       const record = await store.read(`runtime:${id}`);
       const credential = String(req.headers.authorization || '').replace(/^Bearer /, '');
       if (!record || digest(credential) !== record.secretHash) throw new CollaborationError('Unauthorized runtime.', 401);
+      if (record.repositorySwitch) throw new CollaborationError('Repository settings are being applied. Reopen the channel to continue.', 503);
       if (action === 'github-publish') {
         const channel = await store.channel({ owner: true }, id);
         const owner = await actorFor(channel.githubUserId);
@@ -43,7 +45,12 @@ export default async function handler(req, res) {
         await store.channel(owner, id);
         const lock = await store.lock(id);
         if (!lock) throw new CollaborationError('Another channel operation is running. Retry shortly.', 409);
-        try { return res.status(200).json(await publishGithub(channel, body.input)); }
+        try {
+          const latest = await store.read(`runtime:${id}`);
+          if (latest?.repositorySwitch) throw new CollaborationError('Repository settings are being applied.', 409);
+          const binding = await store.channel(owner, id);
+          return res.status(200).json(await publishGithub(binding, boundPublishInput(binding, body.input)));
+        }
         finally { await store.unlock(id, lock); }
       }
       if (action === 'exchange') {
@@ -58,7 +65,7 @@ export default async function handler(req, res) {
       if (!session || session.channel !== id) throw new CollaborationError('Session expired.', 401);
       const actor = session.actor;
       const channel = await store.channel(actor, id);
-      if (action === 'workspace') return res.status(200).json({ channel, channels: await store.list(actor), actor: { name: actor.name, owner: actor.owner } });
+      if (action === 'workspace') return res.status(200).json({ channel: { ...channel, directory: record.directory || '/vercel/sandbox' }, channels: await store.list(actor), actor: { name: actor.name, owner: actor.owner } });
       return res.status(200).json({ ok: true, author: actor.name, subject: actor.id });
     }
     const auth = await requireAuth(req);
@@ -76,6 +83,13 @@ export default async function handler(req, res) {
       }
       const channel = await store.create(actor, { ...body, repo });
       return res.status(201).json({ channel });
+    }
+    if (action === 'repository' && req.method === 'POST') {
+      if (!actor.owner) throw new CollaborationError('Only the owner can change repositories.', 403);
+      const current = await store.channel(actor, id);
+      const runtime = await store.read(`runtime:${id}`);
+      if (runtime?.name && !runtime.repositorySwitch) await openChannelRuntime(store, current, portalOrigin());
+      return res.status(200).json({ channel: await setChannelRepository(store, actor, id, body) });
     }
     if (action === 'accept' && req.method === 'POST') return res.status(200).json({ channel: await store.accept(actor, body.token) });
     if (action === 'messages' && req.method === 'GET') return res.status(200).json({ messages: await store.messages(actor, id) });
@@ -107,6 +121,7 @@ export default async function handler(req, res) {
     // Provider errors can include request details. Keep unexpected errors server-side.
     const body = { error: error instanceof CollaborationError || error.code?.startsWith('github_') ? error.message : 'The workspace service could not finish this request. Please retry.' };
     if (error.code?.startsWith('github_')) body.code = error.code;
+    if (error.code === 'repository_trust_required') { body.code = error.code; body.fingerprint = error.fingerprint; body.directory = error.directory; }
     if (error.code?.startsWith('github_publish_') && /^teamforge\/[a-zA-Z0-9][a-zA-Z0-9._-]{0,99}$/.test(error.branch || '') && /^[a-f0-9]{40}$/.test(error.commit || '')) {
       body.branch = error.branch;
       body.commit = error.commit;

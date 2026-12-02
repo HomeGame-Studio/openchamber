@@ -4,6 +4,7 @@ export type LastMessageState = {
   role: Message['role'];
   timestamp: number;
   hasError: boolean;
+  humanOnly?: boolean;
 } | null;
 
 export const readLastMessageState = (last: Message | null | undefined): LastMessageState => {
@@ -16,7 +17,9 @@ export const readLastMessageState = (last: Message | null | undefined): LastMess
       hasError: Boolean(last.error),
     };
   }
-  return { role: last.role, timestamp: last.time.created, hasError: false };
+  const state: NonNullable<LastMessageState> = { role: last.role, timestamp: last.time.created, hasError: false };
+  if (last.role === 'user' && last.metadata?.teamforgeHuman === true) state.humanOnly = true;
+  return state;
 };
 
 export const findRecordedTurnError = (messages: readonly Message[] | undefined): StructuredError | null => {

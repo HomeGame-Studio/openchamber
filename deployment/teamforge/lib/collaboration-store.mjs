@@ -32,6 +32,18 @@ export function redisCollaborationStore(command = redisCommand, prefix = 'teamfo
       if (!result) throw new CollaborationError('That channel name is already in use.', 409);
       return row;
     },
+    async setRepository(actor, id, input, expectedRepo, runtime, operationId) {
+      owner(actor);
+      const previous = await channel(actor, id);
+      const row = { ...previous, ...validateChannel({ name: previous.name, context: input.context }), repo: input.repo, githubUserId: actor.id };
+      const saved = await command(['EVAL', `local old=cjson.decode(redis.call('GET',KEYS[1]) or '{}')
+        if old.repo ~= ARGV[1] then return 0 end
+        if ARGV[4] ~= '' then local r=cjson.decode(redis.call('GET',KEYS[2]) or '{}'); if not r.repositorySwitch or r.repositorySwitch.id ~= ARGV[4] then return 0 end end
+        redis.call('SET',KEYS[1],ARGV[2]); if ARGV[3] ~= '' then redis.call('SET',KEYS[2],ARGV[3]) end; return 1`, 2,
+        key(`channel:${id}`), key(`runtime:${id}`), expectedRepo, JSON.stringify(row), runtime ? JSON.stringify(runtime) : '', operationId || '']);
+      if (!saved) throw new CollaborationError('This channel changed. Reload its repository settings.', 409);
+      return row;
+    },
     async invite(actor, id, email) {
       owner(actor); await channel(actor, id);
       if (!z.string().max(254).regex(/^[^\s@]+@[^\s@]+\.[^\s@]+$/).safeParse(email).success) throw new CollaborationError('Enter a valid email address.');
@@ -87,6 +99,7 @@ export function redisCollaborationStore(command = redisCommand, prefix = 'teamfo
       return ticket.actor;
     },
     async lock(id) { const token = secret(); return await command(['SET', key(`lock:${id}`), token, 'NX', 'EX', 600]) ? token : null; },
+    async renew(id, token) { return Boolean(await command(['EVAL', `if redis.call('GET',KEYS[1]) == ARGV[1] then return redis.call('EXPIRE',KEYS[1],600) else return 0 end`, 1, key(`lock:${id}`), token])); },
     async unlock(id, token) { await command(['EVAL', `if redis.call('GET',KEYS[1]) == ARGV[1] then return redis.call('DEL',KEYS[1]) end return 0`, 1, key(`lock:${id}`), token]); },
   };
 }

@@ -93,7 +93,7 @@ const useLastMessageState = (sessionId: string, directory?: string): LastMessage
       return null;
     }
     const cached = cacheRef.current;
-    if (cached && cached.role === next.role && cached.timestamp === next.timestamp && cached.hasError === next.hasError) {
+    if (cached && cached.role === next.role && cached.timestamp === next.timestamp && cached.hasError === next.hasError && cached.humanOnly === next.humanOnly) {
       return cached;
     }
     cacheRef.current = next;
@@ -122,11 +122,11 @@ export const SessionErrorNotice: React.FC<SessionErrorNoticeProps> = ({ sessionI
     ? latestError
     : null;
   const storedFailureApplies = !reportedError && isIdle && storedFailure !== null && (
-    lastMessage?.role === 'user'
+    (lastMessage?.role === 'user' && !lastMessage.humanOnly)
     || (lastMessage?.role === 'assistant' && !lastMessage.hasError && storedFailure.recordedError !== null)
   );
   const unansweredSince = !reportedError && !storedFailureApplies && isIdle
-    && lastMessage?.role === 'user' && lastMessage.timestamp > 0
+    && lastMessage?.role === 'user' && !lastMessage.humanOnly && lastMessage.timestamp > 0
     ? lastMessage.timestamp
     : null;
   const [now, setNow] = React.useState(() => Date.now());

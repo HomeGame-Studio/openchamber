@@ -1,3 +1,4 @@
+import { quietSessionMovePlugin } from '../opencode-server/quiet-session-move.mjs';
 // external: https://github.com/anomalyco/opencode/blob/v2.3.2/packages/cli/vite.node.config.ts
 import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
@@ -216,6 +217,7 @@ export const bundleOpenCodeServer = async ({
   const claudeAgentSdkDir = await fetchPackage(claudeAgentSdk, cacheRoot, fallbackCacheRoots);
   const claudeAgentSdkEntry = path.join(claudeAgentSdkDir, readManifest(claudeAgentSdkDir).exports['.'].default);
 
+  const quietMoves = new Set();
   const headWatches = new Set();
   const mcpPoolCwds = new Set();
   const workerUrls = new Set();
@@ -235,12 +237,14 @@ export const bundleOpenCodeServer = async ({
     },
     plugins: [
       claudeAgentSdkPlugin(claudeAgentSdkEntry),
+      quietSessionMovePlugin(quietMoves),
       headWatchPlugin(headWatches),
       mcpPoolCwdPlugin(mcpPoolCwds),
       workerUrlPlugin(workerUrls),
       nativeLoaderPlugin,
     ],
   });
+  if (quietMoves.size !== 1) throw new Error('The pinned quiet session move integration was not applied.');
   if (!result.success) {
     for (const message of result.logs) console.error(message);
     throw new Error('Bundling the OpenCode server failed');

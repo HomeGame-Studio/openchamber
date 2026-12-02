@@ -1,9 +1,17 @@
+import { spawnSync } from 'node:child_process';
+import { fileURLToPath } from 'node:url';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { webcrypto } from 'node:crypto';
 import vm from 'node:vm';
 
+if (!vm.SourceTextModule) {
+  test('channel page module integration', () => {
+    const run = spawnSync(process.execPath, ['--experimental-vm-modules', '--test', fileURLToPath(import.meta.url)], { encoding: 'utf8' });
+    assert.equal(run.status, 0, run.stdout + run.stderr);
+  });
+} else {
 async function fixture({ messages = async () => [], launch = async () => ({ action: 'https://room.vercel.run/__teamforge/launch', ticket: 'test-ticket' }) } = {}) {
   const elements = new Map();
   const requests = [];
@@ -11,7 +19,7 @@ async function fixture({ messages = async () => [], launch = async () => ({ acti
   function element(selector) {
     if (!elements.has(selector)) elements.set(selector, {
       value: '', textContent: '', innerHTML: '', disabled: false, hidden: false,
-      scrollHeight: 0, scrollTop: 0, clientHeight: 0,
+      scrollHeight: 0, scrollTop: 0, clientHeight: 0, addEventListener() {},
     });
     return elements.get(selector);
   }
@@ -43,12 +51,13 @@ async function fixture({ messages = async () => [], launch = async () => ({ acti
     },
   });
   // Execute the real page and invoke its DOM handlers, without inspecting source text.
-  vm.runInContext(await readFile(new URL('../public/collaborate.js', import.meta.url), 'utf8'), context, { filename: 'collaborate.js' });
-  vm.runInContext(`
-    state.clerk = { session: { getToken: async () => 'fixture-token' } };
-    state.actor = { owner: true };
-    state.channels = [{ id: 'private', name: 'private' }, { id: 'shared', name: 'shared' }];
-  `, context);
+  const dependency = new vm.SourceTextModule(await readFile(new URL('../public/collaborate-github.js', import.meta.url), 'utf8'), { context });
+  const page = new vm.SourceTextModule(await readFile(new URL('../public/collaborate.js', import.meta.url), 'utf8'), { context });
+  await page.link(specifier => { assert.equal(specifier, './collaborate-github.js'); return dependency; });
+  await page.evaluate();
+  page.namespace.state.clerk = { session: { getToken: async () => 'fixture-token' } };
+  page.namespace.state.actor = { owner: true };
+  page.namespace.state.channels = [{ id: 'private', name: 'private' }, { id: 'shared', name: 'shared' }];
   return {
     element, requests, submissions,
     select: id => element('#mobile-channels').onchange({ target: { value: id } }),
@@ -107,3 +116,5 @@ test('invalid launch destinations never receive the ticket and leave retry enabl
     assert.equal(ui.element('#open-workspace').disabled, false);
   }
 });
+
+}

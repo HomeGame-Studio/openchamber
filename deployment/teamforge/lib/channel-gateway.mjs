@@ -49,7 +49,7 @@ export function createChannelGateway(config, { fetchImpl = fetch, upstreamPort =
         if (next && next === cursor) throw new Error('Invalid conversation page.');
         cursor = next;
       } while (cursor);
-      const created = await fetchImpl(`http://127.0.0.1:${upstreamPort}/api/session`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ title: '#' + channel.name, agent: 'build', model: { providerID: 'vercel', id: 'anthropic/claude-sonnet-4.6' }, location: { directory: '/vercel/sandbox' }, metadata: { teamforgeChannel: config.channel } }) });
+      const created = await fetchImpl(`http://127.0.0.1:${upstreamPort}/api/session`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ title: '#' + channel.name, agent: 'build', model: { providerID: 'vercel', id: 'anthropic/claude-sonnet-4.6' }, location: { directory: channel.directory || '/vercel/sandbox' }, metadata: { teamforgeChannel: config.channel } }) });
       if (!created.ok) throw new Error('Could not create the channel conversation.');
       const saved = await created.json(); return saved.id || saved.data?.id;
     })().catch(error => { sharedSession = undefined; throw error; });
@@ -118,7 +118,7 @@ export function createChannelGateway(config, { fetchImpl = fetch, upstreamPort =
       if (res.destroyed) return;
       if (req.url === '/api/teamforge/context' && req.method === 'GET') {
         const workspace = await authorize('workspace', token);
-        const project = row => ({ id: row.id, name: row.name, repo: row.repo });
+        const project = row => ({ id: row.id, name: row.name, repo: row.repo, directory: row.directory });
         const sessionId = await channelSession(workspace.channel);
         res.writeHead(200, { 'content-type': 'application/json', 'cache-control': 'no-store' });
         return res.end(JSON.stringify({ channel: project(workspace.channel), channels: workspace.channels.map(project), actor: workspace.actor, portal, sessionId }));

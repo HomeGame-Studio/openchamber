@@ -77,6 +77,21 @@ export function postgresCollaborationStore(pool, ephemeralStore) {
       if (!result.rowCount) throw new CollaborationError('That channel name is already in use.', 409);
       return row;
     },
+    async setRepository(actor, id, input, expectedRepo, runtime, operationId) {
+      owner(actor);
+      return transaction(pool, async client => {
+        const previous = await channel(actor, id, client, true);
+        if (previous.repo !== expectedRepo) throw new CollaborationError('This channel changed. Reload its repository settings.', 409);
+        const { context } = validateChannel({ name: previous.name, context: input.context });
+        if (operationId) {
+          const { rows: [current] } = await client.query('SELECT data FROM tf_runtimes WHERE channel_id=$1 FOR UPDATE', [id]);
+          if (current?.data?.repositorySwitch?.id !== operationId) throw new CollaborationError('Repository switch ownership changed. Reopen the workspace.', 409);
+        }
+        const { rows: [row] } = await client.query('UPDATE tf_channels SET repo=$2, context=$3, github_user_id=$4 WHERE id=$1 RETURNING *', [id, input.repo, context, actor.id]);
+        if (runtime) await client.query('UPDATE tf_runtimes SET data=$2::jsonb WHERE channel_id=$1', [id, JSON.stringify(runtime)]);
+        return channelRow(row);
+      });
+    },
     async invite(actor, id, email) {
       owner(actor);
       return transaction(pool, async client => {
@@ -162,6 +177,7 @@ export function postgresCollaborationStore(pool, ephemeralStore) {
     },
     consume: (id, token) => ephemeralStore.consume(id, token),
     lock: id => ephemeralStore.lock(id),
+    renew: (id, token) => ephemeralStore.renew(id, token),
     unlock: (id, token) => ephemeralStore.unlock(id, token),
   };
   return store;

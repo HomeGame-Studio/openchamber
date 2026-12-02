@@ -1,5 +1,6 @@
+import { githubConnection } from './collaborate-github.js';
 const $ = selector => document.querySelector(selector);
-const state = { clerk: null, actor: null, channels: [], channel: null, poll: null, opening: false, messages: '' };
+export const state = { clerk: null, actor: null, channels: [], channel: null, poll: null, opening: false, messages: '' };
 const escape = value => String(value).replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;').replaceAll('"', '&quot;').replaceAll("'", '&#39;');
 function notice(message, error = false) { $('#notice').textContent = message; $('#notice').className = error ? 'error' : ''; $('#notice').hidden = !message; }
 async function api(action, data = {}, method = 'POST') {
@@ -7,15 +8,16 @@ async function api(action, data = {}, method = 'POST') {
   if (!token) throw new Error('Your session expired. Sign in again.');
   const options = {
     method, headers: { authorization: `Bearer ${token}`, 'content-type': 'application/json' },
-    signal: AbortSignal.timeout(action === 'launch' ? 300000 : 30000),
+    signal: AbortSignal.timeout(['launch', 'repository'].includes(action) ? 580000 : 30000),
   };
   if (method !== 'GET') options.body = JSON.stringify({ action, ...data });
   const response = await fetch('/api/collaboration' + (method === 'GET' ? '?' + new URLSearchParams({ action, ...data }) : ''), options);
   const result = await response.json().catch(() => ({ error: `Workspace request failed (${response.status}).` }));
-  if (!response.ok) { const error = new Error(result.error); error.code = result.code; throw error; }
+  if (!response.ok) { const error = new Error(result.error); error.code = result.code; error.fingerprint = result.fingerprint; error.directory = result.directory; throw error; }
   return result;
 }
-function dialog(title, content) { $('#dialog-title').textContent = title; $('#dialog-content').innerHTML = content; $('#dialog').showModal(); }
+let githubPanel;
+function dialog(title, content) { githubPanel?.close(); githubPanel = undefined; $('#dialog-title').textContent = title; $('#dialog-content').innerHTML = content; $('#dialog').showModal(); }
 function renderChannels() {
   $('#channels').innerHTML = state.channels.map(channel => `<button data-channel="${channel.id}" class="${channel.id === state.channel?.id ? 'active' : ''}">${escape(channel.name)}</button>`).join('');
   $('#mobile-channels').innerHTML = '<option value="">Choose a channel</option>' + state.channels.map(channel => `<option value="${channel.id}">${escape(channel.name)}</option>`).join('');
@@ -30,7 +32,7 @@ async function selectChannel(id) {
   $('#empty-copy').textContent = channel.context || 'Open the workspace to chat with agents, edit files, and review changes together.';
   $('#workspace').hidden = true; $('#empty').hidden = false;
   $('#empty-create').hidden = true; $('#open-workspace').disabled = false; $('#members').disabled = false;
-  $('#invite').hidden = !state.actor.owner;
+  $('#invite').hidden = !state.actor.owner; $('#repository').hidden = !state.actor.owner;
   $('#messages').textContent = 'Loading messages…';
   await refreshMessages(id);
 }
@@ -68,14 +70,49 @@ async function launch() {
   finally { state.opening = false; $('#open-workspace').disabled = !state.channel; $('#open-workspace').textContent = 'Reopen workspace'; }
 }
 function createChannel() {
-  dialog('Create a channel', `<p>Everyone you invite to this channel shares its repository, agent sessions, and files.</p><form id="create-form"><label>Channel name<input name="name" required pattern="[a-z0-9][a-z0-9-]*" maxlength="60" placeholder="website-build"></label><label>GitHub repository <span class="muted">· optional</span><input name="repo" placeholder="https://github.com/HomeGame-Studio/repository"></label><label>Repository context<textarea name="context" rows="4" maxlength="16000" placeholder="What are we building? What should agents know?"></textarea></label><p class="error" id="create-error"></p><button class="primary">Create channel</button></form>`);
+  dialog('Create a channel', `<p>Everyone you invite to this channel shares its repository, agent sessions, and files.</p><div class="github-connection" id="github-connection"></div><form id="create-form"><label>Channel name<input name="name" required pattern="[a-z0-9][a-z0-9-]*" maxlength="60" placeholder="website-build"></label><label>GitHub repository <span class="muted">· optional</span><input name="repo" placeholder="https://github.com/HomeGame-Studio/repository"></label><label>Repository context<textarea name="context" rows="4" maxlength="16000" placeholder="What are we building? What should agents know?"></textarea></label><p class="error" id="create-error"></p><button class="primary">Create channel</button></form>`);
+  let retryCreate = false;
+  githubPanel = githubConnection($('#github-connection'), () => state.clerk.session?.getToken(), () => { if (retryCreate) { retryCreate = false; $('#create-form')?.requestSubmit(); } });
   $('#create-form').onsubmit = async event => {
     event.preventDefault(); const button = event.currentTarget.querySelector('button'); button.disabled = true;
     try { const result = await api('create', Object.fromEntries(new FormData(event.currentTarget))); state.channels.push(result.channel); $('#dialog').close(); await selectChannel(result.channel.id); }
-    catch (error) { $('#create-error').textContent = error.message; if (error.code?.startsWith('github_')) { const link = document.createElement('a'); link.href = '/'; link.target = '_blank'; link.rel = 'noopener'; link.textContent = ' Connect GitHub in your existing Teamforge workspace, then return here.'; $('#create-error').append(link); } }
+    catch (error) { $('#create-error').textContent = error.message; if (error.code === 'github_authorization_required') { retryCreate = true; void githubPanel.start(); } }
     finally { button.disabled = false; }
   };
 }
+function repositorySettings() {
+  const channel = state.channel;
+  if (!channel || !state.actor.owner) return;
+  dialog(`Repository for #${channel.name}`, `<div class="github-connection" id="github-connection"></div><p>Each channel has its own checkout. Multiple channels can use the same GitHub repository.</p><form id="repository-form"><label>GitHub repository<input name="repo" required placeholder="https://github.com/HomeGame-Studio/repository" value="${escape(channel.repo)}"></label><label>Repository context<textarea name="context" rows="4" maxlength="16000">${escape(channel.context || '')}</textarea></label><p class="muted">Switching keeps this channel’s conversation and saves each repository’s files separately. Switch back to continue earlier work. Wait for active agents to finish before switching.</p><p id="repository-error" class="error" role="alert"></p><button class="primary">Save repository</button></form>`);
+  let retrySave = false; const trustApprovals = {};
+  githubPanel = githubConnection($('#github-connection'), () => state.clerk.session?.getToken(), () => { if (retrySave) { retrySave = false; $('#repository-form')?.requestSubmit(); } });
+  $('#repository-form').onsubmit = async event => {
+    event.preventDefault();
+    const form = event.currentTarget; const button = form.querySelector('button'); button.disabled = true; button.textContent = 'Saving…';
+    const errorElement = $('#repository-error'); errorElement.textContent = '';
+    try {
+      const result = await api('repository', { channel: channel.id, expectedRepo: channel.repo, trustApprovals, ...Object.fromEntries(new FormData(form)) });
+      state.channels = state.channels.map(row => row.id === result.channel.id ? result.channel : row);
+      if (form.isConnected) $('#dialog').close();
+      if (state.channel?.id === channel.id) await selectChannel(channel.id);
+      notice('Repository saved. Open the workspace to continue.');
+    } catch (error) {
+      if (!form.isConnected) return;
+      errorElement.textContent = error.message;
+      if (error.code === 'repository_trust_required') {
+        const trust = document.createElement('button'); trust.type = 'button'; trust.textContent = 'Trust repository plugins and commands, then save';
+        trust.onclick = () => { trustApprovals[error.directory] = error.fingerprint; form.requestSubmit(); }; errorElement.append(trust);
+      }
+      if (error.code === 'github_authorization_required') { retrySave = true; void githubPanel.start(); }
+    } finally { button.disabled = false; button.textContent = 'Save repository'; }
+  };
+}
+$('#dialog').addEventListener('close', () => githubPanel?.close());
+$('#repository').onclick = repositorySettings;
+$('#github-account').onclick = () => {
+  dialog('GitHub connection', '<div class="github-connection" id="github-connection"></div>');
+  githubPanel = githubConnection($('#github-connection'), () => state.clerk.session?.getToken());
+};
 $('#channels').onclick = event => { const button = event.target.closest('[data-channel]'); if (button) selectChannel(button.dataset.channel); };
 $('#mobile-channels').onchange = event => selectChannel(event.target.value);
 $('#add-channel').onclick = createChannel; $('#empty-create').onclick = createChannel; $('#open-workspace').onclick = launch;
@@ -109,7 +146,7 @@ async function boot() {
     const invite = new URL(location.href).searchParams.get('invite');
     if (invite) { const accepted = await api('accept', { token: invite }); if (!state.channels.some(row => row.id === accepted.channel.id)) state.channels.push(accepted.channel); history.replaceState({}, '', '/collaborate.html'); }
     $('#auth').hidden = true; $('#app').hidden = false; $('#user').textContent = state.actor.name;
-    $('#add-channel').hidden = !state.actor.owner; $('#empty-create').hidden = !state.actor.owner;
+    $('#github-account').hidden = !state.actor.owner; $('#add-channel').hidden = !state.actor.owner; $('#empty-create').hidden = !state.actor.owner;
     renderChannels(); if (state.channels.length) {
       const query = new URL(location.href).searchParams;
       const selected = state.channels.find(row => row.id === query.get('channel')) || state.channels[0];

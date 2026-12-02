@@ -115,3 +115,7 @@ Private fallback after a legacy negotiation or refused shared handshake keeps
 the original chat directory. Explicit `cwd`, including relative paths, keeps
 its configured meaning. Paths on macOS retain case so separate directories on
 case-sensitive volumes cannot opt a project into the Chats defaults.
+
+## Teamforge repository changes
+
+`quiet-session-move.mjs` patches the pinned OpenCode 2.4.3 move service at bundle time. Only cloud processes launched with `TEAMFORGE_QUIET_SESSION_MOVE=1` use it; other web, desktop, and mobile-backed servers retain upstream behavior. A quiet move serializes against admission, refuses active execution or pending move controls, closes reusable model transport, and publishes the normal location event without waking execution. Human inbox records and IDs remain unchanged. The upstream destination resolver and OpenChamber folder-trust gate still apply. Build anchors fail closed when the pinned implementation changes. `quiet-session-move.test.mjs` runs the actual rebuilt server with an isolated SQLite database, verifying parent/child moves in both directions, unchanged attachments/inbox IDs, and no assistant response.

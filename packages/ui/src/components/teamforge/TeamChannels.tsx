@@ -19,7 +19,7 @@ export function TeamChannels() {
         <div className="flex flex-col gap-1 mt-2">
             {data.channels.map(item => <Button key={item.id} variant="ghost" size="sm" className="justify-start truncate" aria-pressed={item.id === data.channel.id}
                 onClick={() => {
-                    if (item.id === data.channel.id) { void openSession(data.sessionId, { directory: '/vercel/sandbox' }); return; }
+                    if (item.id === data.channel.id) { void openSession(data.sessionId, { directory: data.channel.directory || '/vercel/sandbox' }); return; }
                     const target = new URL('/collaborate.html', data.portal);
                     target.searchParams.set('channel', item.id); target.searchParams.set('open', '1');
                     window.location.assign(target.href);

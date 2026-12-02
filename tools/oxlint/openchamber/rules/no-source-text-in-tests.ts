@@ -8,7 +8,7 @@ import { isTestFile } from "../shared/scope.ts";
 
 const READERS = new Set(["readFileSync", "readFile"]);
 const WRITERS = new Set(["writeFileSync", "writeFile", "appendFileSync", "appendFile"]);
-const EXECUTORS = new Set(["runInNewContext", "runInContext", "runInThisContext", "compileFunction"]);
+const EXECUTORS = new Set(["runInNewContext", "runInContext", "runInThisContext", "compileFunction", "SourceTextModule"]);
 const SOURCE_PATH = /\.(ts|tsx|js|jsx|mjs|cjs)$/;
 
 function callName(node: ESTree.CallExpression | ESTree.NewExpression): string | null {
@@ -29,7 +29,7 @@ function resolveVariable(sourceCode: SourceCode, identifier: Extract<ESTree.Node
   return null;
 }
 
-function nodeCallName(sourceCode: SourceCode, node: ESTree.CallExpression, modules: readonly string[]): string | null {
+function nodeCallName(sourceCode: SourceCode, node: ESTree.CallExpression | ESTree.NewExpression, modules: readonly string[]): string | null {
   const callee = node.callee;
   const receiver = callee.type === "MemberExpression" ? callee.object : null;
   const promises = receiver?.type === "MemberExpression" && !receiver.computed &&
@@ -150,7 +150,7 @@ export const noSourceTextInTestsRule = defineRule({
         for (const node of reads) {
           const value = node.parent?.type === "AwaitExpression" ? node.parent : node;
           const consumer = value.parent;
-          if (consumer?.type === "CallExpression" && consumer.arguments[0] === value &&
+          if ((consumer?.type === "CallExpression" || consumer?.type === "NewExpression") && consumer.arguments[0] === value &&
             (EXECUTORS.has(nodeCallName(context.sourceCode, consumer, ["vm"]) ?? "") ||
               nodeCallName(context.sourceCode, consumer, ["module"]) === "stripTypeScriptTypes")) continue;
           const target = node.arguments[0] ? resolve(node.arguments[0]) : null;

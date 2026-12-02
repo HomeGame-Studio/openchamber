@@ -15,7 +15,7 @@ export function useTeamforgeWorkspace() {
             void loadTeamforge(controller.signal).then(result => {
                 if (!result) return;
                 useUIStore.getState().setSidebarOpen(true);
-                void openSession(result.sessionId, { directory: '/vercel/sandbox' });
+                void openSession(result.sessionId, { directory: result.channel.directory || '/vercel/sandbox' });
             });
         };
         load();

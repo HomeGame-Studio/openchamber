@@ -1,3 +1,5 @@
+import { repositorySession } from './repository-session.mjs';
+import { channelLease, finishRepositorySwitch } from './channel-repository.mjs';
 import { Sandbox } from '@vercel/sandbox';
 import { readFile } from 'node:fs/promises';
 import { configureAgentNetwork } from './agent-network.mjs';
@@ -41,20 +43,26 @@ async function checked(command, description) {
 export async function ensureOpenChamber(sandbox) {
   const probe = await sandbox.runCommand({ cmd: 'node', args: ['--input-type=module', '-e', 'try { const r=await fetch("http://127.0.0.1:3000/health",{signal:AbortSignal.timeout(3000)}); const h=await r.json(); process.exit(r.ok&&h.openchamberVersion?0:1) } catch { process.exit(1) }'], timeoutMs: 5000 });
   if (probe.exitCode === 0) return;
-  await checked(await sandbox.asUser('builder').runCommand({ cmd: '/opt/teamforge/current/node_modules/.bin/openchamber', args: ['serve', '--port', '3000', '--host', '127.0.0.1'], cwd: '/vercel/sandbox', env: { HOME: '/home/builder', OPENCHAMBER_RELAY_HOST: 'off' }, timeoutMs: 60000 }), 'OpenChamber could not start.');
+  await checked(await sandbox.asUser('builder').runCommand({ cmd: '/opt/teamforge/current/node_modules/.bin/openchamber', args: ['serve', '--port', '3000', '--host', '127.0.0.1'], cwd: '/vercel/sandbox', env: { HOME: '/home/builder', OPENCHAMBER_RELAY_HOST: 'off', TEAMFORGE_QUIET_SESSION_MOVE: '1' }, timeoutMs: 60000 }), 'OpenChamber could not start.');
 }
 export async function openChannelRuntime(store, channel, portal) {
   const lock = await store.lock(channel.id);
   if (!lock) throw new CollaborationError('This workspace is already starting. Please retry in a moment.', 409);
+  const lease = channelLease(store, channel.id, lock);
   let sandbox;
   let settingUp = false;
   try {
+    channel = await store.channel({ owner: true }, channel.id);
     const build = JSON.parse(await readFile(new URL('../public/openchamber-build.json', import.meta.url), 'utf8'));
     if (!/^[a-f0-9]{64}$/.test(build.sha256)) throw new Error('Invalid workspace build.');
     let record = await store.read(`runtime:${channel.id}`);
     if (record?.name) {
       sandbox = await Sandbox.get({ name: record.name, resume: true });
       await sandbox.extendTimeout(30 * 60 * 1000);
+      if (record.repositorySwitch) {
+        await ensureOpenChamber(sandbox);
+        ({ channel, record } = await finishRepositorySwitch(store, channel, record, sandbox, lease));
+      }
     } else {
       if (!process.env.AI_GATEWAY_API_KEY) throw new CollaborationError('Model access is not configured.', 503);
       const cloneAuth = channel.repo ? await repoCloneAuth(channel.repo, channel.githubUserId) : null;
@@ -86,7 +94,7 @@ export async function openChannelRuntime(store, channel, portal) {
       ]);
     }
     // Also repair already-created workspaces from the original clone-path layout.
-    if (channel.repo) await prepareRepository(sandbox, channel.repo);
+    if (channel.repo && !record.directory) await prepareRepository(sandbox, channel.repo);
     const token = openConnection(record.credential, `runtime:${channel.id}`).token;
     await configureAgentNetwork(sandbox, portal, process.env.AI_GATEWAY_API_KEY);
     await provisionArtifactTools(sandbox);
@@ -121,7 +129,7 @@ fi`], timeoutMs: 10000 }), 'The GitHub publishing tool could not start.');
 GitHub publishing uses the connected channel repository. Keep credentials out of files, commands, logs, and messages. Do not run gh auth login or ask the user for a token.
 When the user asks to push or open a PR: make and test the requested change, commit it locally, then run teamforge-github publish --branch teamforge/<task-name> --title "<PR title>" --body-file <description-file>. This publishes the branch and opens a draft PR. For only a branch, use teamforge-github push --branch teamforge/<task-name>. Run teamforge-github --help for syntax. Share the returned PR URL in chat.
 Publish only after the user requests it. Do not publish secrets, merge PRs, change the default branch, force-push, or use another repository. If no repository is connected, ask the owner to connect one from the channel landing page.
-When asked for a downloadable document, presentation, spreadsheet, PDF, or image, create the actual file under /vercel/sandbox/outputs and validate its format before replying. Return a Markdown link with its absolute workspace path so teammates can open it and use Download. Do not return only generation code or rename plain text to a binary file extension. Keep any temporary generation dependencies outside the repository's dependency files.
+When asked for a downloadable document, presentation, spreadsheet, PDF, or image, create the actual file under the current repository’s outputs folder and validate its format before replying. Return a Markdown link with its absolute workspace path so teammates can open it and use Download. Do not return only generation code or rename plain text to a binary file extension. Keep any temporary generation dependencies outside the repository's dependency files.
 Use /opt/teamforge/artifact-tools/teamforge-python for file generation: python-pptx for PPTX, python-docx for DOCX, openpyxl for XLSX, reportlab for PDF, and Pillow for PNG, JPEG, WebP, GIF, TIFF, BMP and ICO. Python standard libraries support CSV, JSON, text, HTML, SVG and ZIP. This isolated toolkit is preinstalled; do not change the project dependencies. Reopen Office files with the corresponding library and verify raster images with Pillow before sharing.
 For AI-generated or edited images, use the enabled openchamber_image tool and wait for its completed result before claiming success. Its generated image appears in chat; share the returned file path for download. Use /opt/teamforge/artifact-tools/teamforge-python and Pillow to convert the completed image if another image format is requested. Do not substitute a drawn placeholder for an AI-generated image. If generation fails, report the actual failure. Creating a live Google Sheet or Google Doc requires an authorized Google integration; without one, provide an importable file and clearly state that it has not been uploaded to Google Drive.
 `], timeoutMs: 10000 }), 'Could not update connected-tool instructions.');
@@ -132,7 +140,8 @@ For AI-generated or edited images, use the enabled openchamber_image tool and wa
     await ensureOpenChamber(sandbox);
     await checked(await sandbox.runCommand({ cmd: 'node', args: ['--input-type=module', '-e', 'for(let i=0;i<60;i++){try{const h=await(await fetch("http://127.0.0.1:3000/health")).json(); const gate=await fetch("http://127.0.0.1:1024/"); if(h.isOpenCodeReady&&gate.status===401)process.exit(0)}catch{} await new Promise(r=>setTimeout(r,500))}process.exit(1)'], timeoutMs: 35000 }), 'The agent server is still starting. Reopen the workspace to retry.');
     await configureImageGeneration(sandbox, { enable: !record.imageGenerationConfigured });
-    record = { ...record, origin, status: 'ready', imageGenerationConfigured: true, updatedAt: Date.now() };
+    await lease.check();
+    record = { ...record, directory: record.directory || '/vercel/sandbox', quietRepositoryMove: true, origin, status: 'ready', imageGenerationConfigured: true, updatedAt: Date.now() };
     await store.write(`runtime:${channel.id}`, record);
     return { origin, name: sandbox.name };
   } catch (error) {
@@ -142,7 +151,10 @@ For AI-generated or edited images, use the enabled openchamber_image tool and wa
       if (record) await store.write(`runtime:${channel.id}`, { ...record, status: 'failed' });
     }
     throw error;
-  } finally { await store.unlock(channel.id, lock); }
+  } finally {
+    if (sandbox) await repositorySession(sandbox, { action: 'unpause' }).catch(() => {});
+    lease.close(); await store.unlock(channel.id, lock);
+  }
 }
 
 async function prepareRepository(sandbox, repo) {
@@ -198,7 +210,7 @@ const [portal, hash] = process.argv.slice(1);
   fs.rmSync(current + '.next', {force: true});
   fs.symlinkSync(destination, current + '.next');
   fs.renameSync(current + '.next', current);
-  cp.execFileSync('runuser', ['-u', 'builder', '--', 'env', 'HOME=/home/builder', current + '/node_modules/.bin/openchamber', 'serve', '--port', '3000', '--host', '127.0.0.1'], {stdio: 'ignore', timeout: 60000});
+  cp.execFileSync('runuser', ['-u', 'builder', '--', 'env', 'HOME=/home/builder', 'TEAMFORGE_QUIET_SESSION_MOVE=1', current + '/node_modules/.bin/openchamber', 'serve', '--port', '3000', '--host', '127.0.0.1'], {stdio: 'ignore', timeout: 60000});
   } finally { await maintenance('0'); }
 })().catch(error => { console.error(error.message); process.exit(1); });
 `;

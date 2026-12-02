@@ -149,7 +149,10 @@ export async function main(argv = process.argv.slice(2), { cwd = process.cwd(), 
     if (!files.length && (action === 'push' || !previous)) throw new Error('No committed file changes to publish. Use publish on an existing published branch to create or update its draft PR.');
     const message = values.message?.trim() || (await git(root, ['log', '-1', '--format=%s', localHead])).trim() || 'Update workspace';
     if (message.length > 4000) throw new Error('Commit subject exceeds 4,000 characters. Supply a shorter --message.');
-    const request = { action, branch, baseSha, message, files };
+    const remote = (await git(root, ['remote', 'get-url', 'origin'])).trim();
+    const match = /^https:\/\/github\.com\/([A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+?)(?:\.git)?$/.exec(remote);
+    if (!match) throw new Error('Restore this checkout’s GitHub origin before publishing.');
+    const request = { action, branch, baseSha, message, files, repository: match[1] };
     if (action === 'pr') Object.assign(request, { title, body, draft: true });
     const payload = JSON.stringify(request);
     if (Buffer.byteLength(payload) > 2 * limit) throw new Error('Encoded publish request exceeds 2 MiB. Split the work into smaller commits and publishes.');

@@ -77,6 +77,23 @@ test('Postgres collaboration contracts', { skip: !process.env.TEAMFORGE_TEST_DAT
     assert.deepEqual(ephemeral.calls, []);
   });
 
+  await t.test('repository changes are channel-scoped, preserve memberships and commit with runtime state', async () => {
+    const a = await store.create(owner, { name: 'repo-a', repo: 'HomeGame-Studio/shared' });
+    const b = await store.create(owner, { name: 'repo-b', repo: a.repo });
+    await join(a);
+    await store.write(`runtime:${a.id}`, { name: 'vm', repositorySwitch: { id: 'operation' } });
+    await assert.rejects(store.setRepository(alice, a.id, { repo: 'HomeGame-Studio/new' }, a.repo), status(403));
+    await assert.rejects(store.setRepository(owner, a.id, { repo: 'HomeGame-Studio/new' }, a.repo, { directory: '/new' }, 'wrong-operation'), status(409));
+    assert.equal((await store.channel(owner, a.id)).repo, a.repo);
+    const saved = await store.setRepository(owner, a.id, { repo: 'HomeGame-Studio/new', context: 'New context' }, a.repo, { name: 'vm', directory: '/new' }, 'operation');
+    assert.equal(saved.repo, 'HomeGame-Studio/new');
+    assert.equal((await store.channel(alice, a.id)).context, 'New context');
+    assert.equal((await store.channel(owner, b.id)).repo, a.repo);
+    assert.deepEqual(await store.read(`runtime:${a.id}`), { name: 'vm', directory: '/new' });
+    await assert.rejects(store.setRepository(owner, a.id, { repo: a.repo }, a.repo), status(409));
+    await store.revoke(owner, a.id, alice.id);
+  });
+
   await t.test('invitations are email-bound, expiring, single-use and grant membership atomically', async () => {
     const channel = await create('invitations');
     await assert.rejects(store.invite(alice, channel.id, bob.email), status(403));

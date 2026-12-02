@@ -17,6 +17,7 @@ async function fixture(t) {
     cwd: root, env: { ...process.env, GIT_CONFIG_NOSYSTEM: '1', GIT_CONFIG_GLOBAL: '/dev/null', GIT_AUTHOR_NAME: 'Fixture', GIT_AUTHOR_EMAIL: 'fixture@example.test', GIT_COMMITTER_NAME: 'Fixture', GIT_COMMITTER_EMAIL: 'fixture@example.test' },
   })).stdout.trimEnd();
   await git('init', '-b', 'main');
+  await git('remote', 'add', 'origin', 'https://github.com/HomeGame-Studio/fixture.git');
   await writeFile(join(root, 'original.txt'), 'original\n');
   await writeFile(join(root, 'deleted.txt'), 'delete me\n');
   const commit = async message => { await git('add', '-A'); await git('commit', '-m', message); return git('rev-parse', 'HEAD'); };
@@ -68,7 +69,7 @@ test('publishes committed binary content, modes, renames and deletions without c
   assert.equal(payload.draft, true);
   assert.equal(payload.title, 'Fixture PR');
   assert.equal(payload.message, 'Publish snapshot');
-  assert.equal('repo' in payload, false);
+  assert.equal(payload.repository, 'HomeGame-Studio/fixture');
   assert.deepEqual(payload.files.find(file => file.path === 'original.txt'), { path: 'original.txt', delete: true });
   assert.deepEqual(payload.files.find(file => file.path === 'deleted.txt'), { path: 'deleted.txt', delete: true });
   assert.equal(payload.files.find(file => file.path === 'run.sh').mode, '100755');
