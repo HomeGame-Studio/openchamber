@@ -134,6 +134,8 @@ test('Postgres collaboration contracts', { skip: !process.env.TEAMFORGE_TEST_DAT
     await join(channel);
     const ticket = await store.ticket(alice, channel.id);
     assert.deepEqual(ephemeral.calls.at(-1), ['write', `ticket:${digest(ticket)}`, { actor: { id: alice.id, name: alice.name }, channel: channel.id }, 'EX', 60]);
+    const boundTicket = await store.ticket({ ...alice, sessionId: 'sess_alice' }, channel.id);
+    assert.deepEqual(ephemeral.calls.at(-1), ['write', `ticket:${digest(boundTicket)}`, { actor: { id: alice.id, name: alice.name, sessionId: 'sess_alice' }, channel: channel.id }, 'EX', 60]);
     await assert.rejects(store.revoke(alice, channel.id, owner.id), status(403));
     await store.revoke(owner, channel.id, alice.id);
     const calls = ephemeral.calls.length;

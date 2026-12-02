@@ -229,7 +229,9 @@ export function postgresCollaborationStore(pool, ephemeralStore) {
     async ticket(actor, id) {
       await channel(actor, id);
       const token = secret();
-      await ephemeralStore.write(`ticket:${digest(token)}`, { actor: { id: actor.id, name: actor.name }, channel: id }, 'EX', 60);
+      const identity = { id: actor.id, name: actor.name };
+      if (actor.sessionId) identity.sessionId = actor.sessionId;
+      await ephemeralStore.write(`ticket:${digest(token)}`, { actor: identity, channel: id }, 'EX', 60);
       return token;
     },
     consume: (id, token) => ephemeralStore.consume(id, token),

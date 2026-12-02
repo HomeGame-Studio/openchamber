@@ -97,7 +97,9 @@ export function redisCollaborationStore(command = redisCommand, prefix = 'teamfo
     async ticket(actor, id) {
       await channel(actor, id);
       const token = secret();
-      await write(`ticket:${digest(token)}`, { actor: { id: actor.id, name: actor.name }, channel: id }, 'EX', 60);
+      const identity = { id: actor.id, name: actor.name };
+      if (actor.sessionId) identity.sessionId = actor.sessionId;
+      await write(`ticket:${digest(token)}`, { actor: identity, channel: id }, 'EX', 60);
       return token;
     },
     async consume(id, token) {
