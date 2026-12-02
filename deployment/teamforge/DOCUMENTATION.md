@@ -135,3 +135,27 @@ VS Code, mobile installations and their enterprise policy are unchanged. A
 client connected to this channel uses these same cloud tools. User-authorized
 GitHub publication is a connected-service action; it is not a provider login
 or a new public listener.
+
+## Gateway maintenance and disconnected requests
+
+The channel gateway owns admission and draining of proxied HTTP writes. Root
+maintenance pauses new writes and returns 409 while admitted writes remain.
+The runtime also checks OpenChamber's active sessions before replacing its
+installation. Read connections do not keep the write drain busy.
+
+A client disconnected during authorization or prompt preparation cannot start
+a later prompt. A WebSocket closed during authorization cannot start an upstream
+handshake or acquire connection tracking and authorization timers afterward.
+An in-progress model change stays counted until that operation
+settles. Once a complete write has been forwarded, disconnecting its client
+leaves the upstream request running and drains its response; maintenance keeps
+returning 409 until upstream completion or failure. Upstream response truncation
+closes the client response and releases the request exactly once. Incomplete
+uploads are canceled when the client disconnects.
+
+There is no timer that clears active writes. An upstream write that remains
+pending continues to block maintenance. This recovery changes only gateway
+connection tracking; it does not restart OpenCode, reset its history, or rotate
+the runtime credential. Real HTTP tests exercise authorization and model-change
+disconnects, disconnects before and during upstream responses, truncated
+responses, and maintenance admission while a write is pending.

@@ -69,9 +69,23 @@ export function createChannelGateway(config, { fetchImpl = fetch, upstreamPort =
     if (!['GET', 'HEAD'].includes(req.method) && req.headers.origin !== origin) throw new Error('Workspace origin required.');
   }
   function fail(res, status, message) {
+    if (res.destroyed) return;
     res.writeHead(status, { 'content-type': 'text/plain; charset=utf-8', 'cache-control': 'no-store' }); res.end(message);
   }
   const server = http.createServer(async (req, res) => {
+    let mutation = false;
+    let upstream;
+    let upstreamResponse;
+    let timer;
+    const finish = () => {
+      clearInterval(timer);
+      if (mutation) { mutation = false; mutations--; }
+    };
+    const upstreamFailed = () => {
+      finish();
+      if (!res.headersSent) fail(res, 502, 'The workspace is starting. Reopen it in a moment.');
+      else res.destroy();
+    };
     try {
       if (req.url.startsWith('/__teamforge/maintenance')) {
         if (req.method !== 'POST' || !['127.0.0.1', '::1', '::ffff:127.0.0.1'].includes(req.socket.remoteAddress) || req.headers.authorization !== `Bearer ${config.secret}`) return fail(res, 403, 'Forbidden');
@@ -90,8 +104,18 @@ export function createChannelGateway(config, { fetchImpl = fetch, upstreamPort =
         }); return res.end();
       }
       checkOrigin(req);
+      res.once('close', () => {
+        if (mutation && upstream && req.complete) {
+          upstreamResponse?.unpipe(res);
+          upstreamResponse?.resume();
+        } else {
+          clearInterval(timer);
+          upstream?.destroy();
+        }
+      });
       const token = sessionToken(req);
       const identity = await authorize('authorize', token);
+      if (res.destroyed) return;
       if (req.url === '/api/teamforge/context' && req.method === 'GET') {
         const workspace = await authorize('workspace', token);
         const project = row => ({ id: row.id, name: row.name, repo: row.repo });
@@ -100,7 +124,7 @@ export function createChannelGateway(config, { fetchImpl = fetch, upstreamPort =
         return res.end(JSON.stringify({ channel: project(workspace.channel), channels: workspace.channels.map(project), actor: workspace.actor, portal, sessionId }));
       }
       if (paused() && !['GET', 'HEAD'].includes(req.method)) return fail(res, 503, 'This workspace is upgrading. Retry in a moment; your draft is preserved.');
-      if (!['GET', 'HEAD'].includes(req.method)) { mutations++; res.once('close', () => { mutations--; }); }
+      if (!['GET', 'HEAD'].includes(req.method)) { mutations++; mutation = true; }
       const headers = upstreamHeaders(req.headers);
       headers.host = `127.0.0.1:${upstreamPort}`;
       headers.origin = `http://127.0.0.1:${upstreamPort}`;
@@ -111,6 +135,7 @@ export function createChannelGateway(config, { fetchImpl = fetch, upstreamPort =
       if (req.method === 'POST' && (promptPath || queuePath || syntheticPath)) {
         let body = '';
         for await (const chunk of req) { body += chunk; if (body.length > 10 * 1024 * 1024) return fail(res, 413, 'Attachments exceed the message size limit.'); }
+        if (res.destroyed) return;
         const value = JSON.parse(body);
         const item = queuePath ? value.item : value;
         const mention = modelMention(item?.text);
@@ -128,6 +153,7 @@ export function createChannelGateway(config, { fetchImpl = fetch, upstreamPort =
             method: 'POST', headers: { 'content-type': 'application/json', origin: `http://127.0.0.1:${upstreamPort}` },
             body: JSON.stringify({ model: { providerID: 'vercel', id: mention.model } }), signal: AbortSignal.timeout(15000),
           });
+          if (res.destroyed) return;
           if (!change.ok) return fail(res, 400, 'That model is unavailable. Choose an available Gateway model and retry.');
           value.text = mention.text;
           }
@@ -144,27 +170,34 @@ export function createChannelGateway(config, { fetchImpl = fetch, upstreamPort =
         promptBody = Buffer.from(JSON.stringify(value));
         headers['content-length'] = String(promptBody.length); delete headers['transfer-encoding'];
       }
-      const upstream = http.request({ hostname: '127.0.0.1', port: upstreamPort, path: req.url, method: req.method, headers }, response => {
+      upstream = http.request({ hostname: '127.0.0.1', port: upstreamPort, path: req.url, method: req.method, headers }, response => {
+        upstreamResponse = response;
+        response.once('end', finish);
+        response.once('aborted', upstreamFailed);
+        response.once('error', upstreamFailed);
+        response.once('close', () => { if (!response.complete) upstreamFailed(); });
+        if (res.destroyed) { response.resume(); return; }
         const outgoing = { ...response.headers, 'cache-control': 'no-store', 'referrer-policy': 'no-referrer' };
         delete outgoing['set-cookie']; delete outgoing['x-frame-options'];
         for (const name of Object.keys(outgoing)) if (name.startsWith('access-control-')) delete outgoing[name];
         outgoing['content-security-policy'] = `frame-ancestors ${portal}`;
         res.writeHead(response.statusCode, outgoing); response.pipe(res);
       });
-      upstream.on('error', () => { if (!res.headersSent) fail(res, 502, 'The workspace is starting. Reopen it in a moment.'); else res.destroy(); });
-      const timer = setInterval(() => { authorize('authorize', token).catch(() => { upstream.destroy(); res.destroy(); }); }, 15000);
+      upstream.once('error', upstreamFailed);
+      upstream.once('close', () => { if (!upstreamResponse) finish(); });
+      timer = setInterval(() => { authorize('authorize', token).catch(() => { clearInterval(timer); res.destroy(); }); }, 15000);
       timer.unref();
-      res.on('close', () => { clearInterval(timer); upstream.destroy(); });
       if (promptBody) upstream.end(promptBody); else req.pipe(upstream);
     } catch (error) {
       console.warn('Workspace request rejected', { phase: req.url === '/__teamforge/launch' ? 'launch' : 'workspace', hasCookie: Boolean(sessionToken(req)), origin: req.headers.origin === portal ? 'portal' : req.headers.origin === origin ? 'workspace' : req.headers.origin ? 'other' : 'absent' });
       if (!res.headersSent) fail(res, 401, error.message); else res.destroy();
-    }
+    } finally { if (!upstream) finish(); }
   });
   server.on('upgrade', async (req, socket, head) => {
     try {
       checkOrigin(req);
       const token = sessionToken(req); await authorize('authorize', token);
+      if (socket.destroyed) return;
       if (paused()) { socket.end('HTTP/1.1 503 Service Unavailable\r\nConnection: close\r\n\r\n'); return; }
       const headers = upstreamHeaders(req.headers, true);
       headers.host = `127.0.0.1:${upstreamPort}`; headers.origin = `http://127.0.0.1:${upstreamPort}`;

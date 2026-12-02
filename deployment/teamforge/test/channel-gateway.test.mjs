@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import http from 'node:http';
+import { once } from 'node:events';
 import { createChannelGateway, modelMention } from '../lib/channel-gateway.mjs';
 
 test('model mentions route aliases and exact provider/model ids', () => {
@@ -55,7 +56,7 @@ test('gateway requires channel access, isolates credentials, and rewrites a tagg
   assert.equal(requests.length, 3);
 });
 
-async function workspaceGateway(t, upstreamHandler) {
+async function workspaceGateway(t, upstreamHandler, portalFetch) {
   const upstream = http.createServer(upstreamHandler);
   await new Promise((resolve, reject) => {
     upstream.once('error', reject);
@@ -66,6 +67,7 @@ async function workspaceGateway(t, upstreamHandler) {
     upstreamPort: upstream.address().port,
     fetchImpl: async (url, options) => {
       if (url.startsWith('http://127.0.0.1:')) return fetch(url, options);
+      if (portalFetch) return portalFetch(url, options);
       const { action } = JSON.parse(options.body);
       return Response.json(action === 'workspace'
         ? { channel: { id: 'one', name: 'General', repo: '' }, channels: [], actor: { name: 'Alice', owner: true } }
@@ -115,6 +117,116 @@ test('queued context cannot supply another teammate author', async t => {
 
 const maintenanceHeaders = { authorization: 'Bearer test-only' };
 
+async function maintenanceStatus(url, signal) {
+  const response = await fetch(url + '/__teamforge/maintenance?paused=1', { method: 'POST', headers: maintenanceHeaders, signal });
+  await response.text();
+  return response.status;
+}
+
+async function waitForDrain(url, signal) {
+  let status;
+  do { status = await maintenanceStatus(url, signal); } while (status === 409);
+  assert.equal(status, 200);
+}
+
+function disconnectedWrite(server, url, headers, path, body = '{}') {
+  const closed = Promise.withResolvers();
+  const responded = Promise.withResolvers();
+  const observe = (req, res) => {
+    if (req.url !== path) return;
+    server.removeListener('request', observe);
+    res.once('close', closed.resolve);
+  };
+  server.on('request', observe);
+  const request = http.request(url + path, { method: 'POST', headers });
+  request.on('error', error => { assert.equal(error.code, 'ECONNRESET'); });
+  request.once('response', response => {
+    response.on('error', error => { assert.equal(error.code, 'ECONNRESET'); });
+    response.resume();
+    responded.resolve();
+  });
+  request.end(body);
+  return { request, closed: closed.promise, responded: responded.promise };
+}
+
+test('disconnect during authorization neither forwards a write nor leaves maintenance stuck', { timeout: 4000 }, async t => {
+  const authenticating = Promise.withResolvers();
+  const authorized = Promise.withResolvers();
+  const forwarded = [];
+  let first = true;
+  const { server, url, headers } = await workspaceGateway(t, (req, res) => {
+    forwarded.push(req.url); req.resume(); res.end('OK');
+  }, async () => {
+    if (first) { first = false; authenticating.resolve(); await authorized.promise; }
+    return Response.json({ author: 'Alice', subject: 'alice' });
+  });
+  t.after(() => authorized.resolve());
+  const client = disconnectedWrite(server, url, headers, '/api/abandoned');
+  await authenticating.promise;
+  client.request.destroy();
+  await client.closed;
+  authorized.resolve();
+  assert.equal(await (await fetch(url + '/api/probe', { headers, signal: t.signal })).text(), 'OK');
+  assert.equal(await maintenanceStatus(url, t.signal), 200);
+  assert.deepEqual(forwarded, ['/api/probe']);
+});
+
+test('disconnect during a model change waits for that write and never forwards the abandoned prompt', { timeout: 4000 }, async t => {
+  const changing = Promise.withResolvers();
+  const forwarded = [];
+  const { server, url, headers } = await workspaceGateway(t, async (req, res) => {
+    for await (const _chunk of req) { /* Consume the submitted write. */ }
+    forwarded.push(req.url);
+    if (req.url.endsWith('/model')) changing.resolve(res);
+    else res.end('{}');
+  });
+  const client = disconnectedWrite(server, url, headers, '/api/session/ses_1/prompt', JSON.stringify({ text: '@gpt build this' }));
+  const model = await changing.promise;
+  client.request.destroy();
+  await client.closed;
+  try { assert.equal(await maintenanceStatus(url, t.signal), 409); }
+  finally { model.end('{}'); }
+  await waitForDrain(url, t.signal);
+  assert.deepEqual(forwarded, ['/api/session/ses_1/model']);
+});
+
+for (const sentHeaders of [false, true]) test(`disconnect ${sentHeaders ? 'during' : 'before'} the upstream response keeps maintenance blocked until the write ends`, { timeout: 4000 }, async t => {
+  const admitted = Promise.withResolvers();
+  const { server, url, headers } = await workspaceGateway(t, async (req, res) => {
+    for await (const _chunk of req) { /* Consume the submitted write. */ }
+    admitted.resolve(res);
+  });
+  const client = disconnectedWrite(server, url, headers, '/api/mutate');
+  const response = await admitted.promise;
+  if (sentHeaders) {
+    response.write('started');
+    await client.responded;
+  }
+  client.request.destroy();
+  await client.closed;
+  try { assert.equal(await maintenanceStatus(url, t.signal), 409); }
+  finally { response.end('completed'); }
+  await waitForDrain(url, t.signal);
+});
+
+for (const termination of ['abort', 'end']) test(`a truncated upstream response on ${termination} closes the client and releases maintenance`, { timeout: 4000 }, async t => {
+  const admitted = Promise.withResolvers();
+  const { url, headers } = await workspaceGateway(t, async (req, res) => {
+    for await (const _chunk of req) { /* Consume the submitted write. */ }
+    res.writeHead(200, { 'content-length': '20', connection: 'close' });
+    res.write('partial');
+    admitted.resolve(res);
+  });
+  const response = await fetch(url + '/api/mutate', { method: 'POST', headers, body: '{}', signal: t.signal });
+  const upstream = await admitted.promise;
+  assert.equal(await maintenanceStatus(url, t.signal), 409);
+  const broken = assert.rejects(response.text());
+  if (termination === 'abort') upstream.destroy();
+  else upstream.end();
+  await broken;
+  assert.equal(await maintenanceStatus(url, t.signal), 200);
+});
+
 function upgradeStatus(url, headers) {
   return new Promise((resolve, reject) => {
     const request = http.request(url, { headers: { ...headers, connection: 'Upgrade', upgrade: 'websocket' } });
@@ -123,6 +235,38 @@ function upgradeStatus(url, headers) {
     request.once('error', reject); request.end();
   });
 }
+
+test('a WebSocket closed during authorization acquires no later cleanup listeners or upstream connection', { timeout: 4000 }, async t => {
+  const authenticating = Promise.withResolvers();
+  const authorized = Promise.withResolvers();
+  let first = true;
+  const { server, upstream, url, headers } = await workspaceGateway(t, (req, res) => { req.resume(); res.end('OK'); }, async () => {
+    if (first) { first = false; authenticating.resolve(); await authorized.promise; }
+    return Response.json({ author: 'Alice', subject: 'alice' });
+  });
+  t.after(() => authorized.resolve());
+  let upgrades = 0;
+  upstream.on('upgrade', (_req, socket) => { upgrades++; socket.destroy(); });
+  const accepted = Promise.withResolvers();
+  const handler = server.listeners('upgrade')[0];
+  server.removeListener('upgrade', handler);
+  server.on('upgrade', (req, socket, head) => { accepted.resolve({ socket, completed: handler(req, socket, head) }); });
+  const request = http.request(url + '/api/pty/test/connect', { headers: { ...headers, connection: 'Upgrade', upgrade: 'websocket' } });
+  request.on('error', error => { assert.equal(error.code, 'ECONNRESET'); });
+  request.end();
+  const { socket, completed } = await accepted.promise;
+  await authenticating.promise;
+  const closed = once(socket, 'close');
+  request.destroy();
+  socket.destroy();
+  await closed;
+  const listeners = socket.listenerCount('close');
+  authorized.resolve();
+  await completed;
+  assert.equal(socket.listenerCount('close'), listeners, 'a close handler added after close can never clean up its resources');
+  assert.equal(await (await fetch(url + '/api/probe', { headers, signal: t.signal })).text(), 'OK');
+  assert.equal(upgrades, 0);
+});
 
 test('maintenance requires both a loopback peer and the root credential', async t => {
   let forwarded = 0;
