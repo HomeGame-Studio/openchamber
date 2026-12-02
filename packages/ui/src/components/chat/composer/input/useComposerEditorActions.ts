@@ -14,6 +14,8 @@ import type { useComposerDraftText } from './useComposerDraftText';
 import type { useComposerColumn } from './useComposerColumn';
 import type { useComposerAutocompleteState } from './useComposerAutocompleteState';
 import React from 'react';
+import { useTeamforge } from '@/lib/teamforge/context';
+import { getRuntimeKey } from '@/lib/runtime-switch';
 import { useUIStore } from '@/stores/useUIStore';
 import { carryColumnLevelToAgent } from '../../columnAgentLevel';
 import { cycleThinkingVariant } from '@/lib/cycleThinkingVariant';
@@ -38,14 +40,14 @@ type Dependencies = {
     largePasteScope: Pick<ReturnType<typeof useComposerLargePasteScope>, 'getLargeTextPasteScope'>;
     autocompleteState: Pick<ReturnType<typeof useComposerAutocompleteState>, 'openAutocomplete' | 'autocompleteQuery' | 'mentionCompletion' | 'setOpenAutocomplete' | 'setAutocompleteQuery' | 'completingMentionRef' | 'closeAutocomplete'>;
     draftText: Pick<ReturnType<typeof useComposerDraftText>, 'composerText' | 'setMessage' | 'setEditorValueRevision' | 'setInputMode'>;
-    editorState: Pick<ReturnType<typeof useComposerEditorState>, 'composerRef' | 'shellTriggerNormalizationRef'>;
+    editorState: Pick<ReturnType<typeof useComposerEditorState>, 'composerRef' | 'composerViewStore' | 'shellTriggerNormalizationRef'>;
     dropState: Pick<ReturnType<typeof useComposerDropState>, 'dropZoneRef' | 'suppressNextFileDropTextInsertRef' | 'pendingDroppedAbsolutePathsRef' | 'suppressNextFileDropTextInsertTimeoutRef' | 'suppressNextFileMentionPasteRef' | 'suppressNextFileMentionPasteTimeoutRef'>;
     column: Pick<ReturnType<typeof useComposerColumn>, 'columnPinned'>;
     i18n: Pick<ReturnType<typeof useI18n>, 't'>;
     largePasteState: Pick<ReturnType<typeof useComposerLargePasteState>, 'largeTextPasteGesture'>;
     sessionScope: Pick<ReturnType<typeof useComposerSessionScope>, 'clearAbortPrompt' | 'isBtwActive' | 'btwSessionId' | 'currentSessionId' | 'abortCurrentOperation' | 'pickSessionAgent' | 'inputMode'>;
     sessionLifecycle: Pick<ReturnType<typeof useComposerSessionLifecycle>, 'handleOpenMobilePanel'>;
-    selection: Pick<ReturnType<typeof useComposerSelection>, 'currentProviderId' | 'currentModelId' | 'agents' | 'currentAgentName' | 'setAgent' | 'pinnedComposerSelection'>;
+    selection: Pick<ReturnType<typeof useComposerSelection>, 'currentProviderId' | 'currentModelId' | 'agents' | 'currentAgentName' | 'setAgent' | 'pinnedComposerSelection' | 'setScopedModelSelectorOpen'>;
     language: Pick<ReturnType<typeof useComposerLanguage>, 'pastedSessionIds' | 'linkPastedSessionId' | 'setOpenSharedPageKey'>;
     referenceDrafts: Pick<ReturnType<typeof useComposerReferenceDrafts>, 'receivedPageBases' | 'updateLinkedReferences'>;
 };
@@ -62,7 +64,7 @@ export function useComposerEditorActions({
         setAutocompleteQuery, completingMentionRef, closeAutocomplete,
     } = autocompleteState;
     const { composerText, setMessage, setEditorValueRevision, setInputMode } = draftText;
-    const { composerRef, shellTriggerNormalizationRef } = editorState;
+    const { composerRef, composerViewStore, shellTriggerNormalizationRef } = editorState;
     const {
         dropZoneRef, suppressNextFileDropTextInsertRef, pendingDroppedAbsolutePathsRef,
         suppressNextFileDropTextInsertTimeoutRef, suppressNextFileMentionPasteRef,
@@ -76,7 +78,7 @@ export function useComposerEditorActions({
         pickSessionAgent, inputMode,
     } = sessionScope;
     const { handleOpenMobilePanel } = sessionLifecycle;
-    const { currentProviderId, currentModelId, agents, currentAgentName, setAgent, pinnedComposerSelection } = selection;
+    const { currentProviderId, currentModelId, agents, currentAgentName, setAgent, pinnedComposerSelection, setScopedModelSelectorOpen } = selection;
     const { pastedSessionIds, linkPastedSessionId, setOpenSharedPageKey } = language;
     const { receivedPageBases, updateLinkedReferences } = referenceDrafts;
 
@@ -227,6 +229,19 @@ export function useComposerEditorActions({
         }, 700);
     }, [suppressNextFileMentionPasteRef, suppressNextFileMentionPasteTimeoutRef]);
 
+    const openModelShortcut = (value: string): boolean => {
+        if (composerViewStore.view?.compositionStarted || inputMode !== 'normal' || !/^[/@]agents\s*$/i.test(value)) return false;
+        const team = useTeamforge.getState();
+        if (!team.data || team.runtime !== getRuntimeKey()) return false;
+        composerText.set(value);
+        closeAutocomplete();
+        setMessage('');
+        if (isMobile) handleOpenMobilePanel('model');
+        else if (isBtwActive || columnPinned) setScopedModelSelectorOpen(true);
+        else useUIStore.getState().setModelSelectorOpen(true);
+        return true;
+    };
+
     const handleComposerChange = ({ value, selection, changes, fromPaste, insertedText, fromValueProp }: ComposerChange) => {
         const pastedSessionId = pastedSessionIds.applyChange({ value, changes, fromPaste, fromValueProp });
         if (pastedSessionId) void linkPastedSessionId(pastedSessionId);
@@ -278,6 +293,8 @@ export function useComposerEditorActions({
             return;
         }
 
+        if (!fromValueProp && openModelShortcut(value)) return;
+
         const shareLink = !fromValueProp && !isBtwActive && inputMode === 'normal' ? findShareLink(value, receivedPageBases) : null;
         if (shareLink && composerRef.current) {
             const link = withoutShareLinkKeys(shareLink.url);
@@ -306,7 +323,7 @@ export function useComposerEditorActions({
     return {
         handleCycleAgent, insertTextAtSelection, updateAutocompleteState, markFileMentionPasteSuppression,
         clearDropTextSuppression, scheduleDropTextSuppressionExpiry, handleCycleThinking,
-        handleOpenThinkingPanel, handleComposerChange, updateAutocompleteOverlayPosition, handleAbort,
+        handleOpenThinkingPanel, openModelShortcut, handleComposerChange, updateAutocompleteOverlayPosition, handleAbort,
         autocompleteOverlayPosition, dictationHeightHostRef, dictationContentHeight, dictationHeightLimit,
         useCompactChatPlaceholder, handleDictationContentHeightChange,
     };

@@ -125,9 +125,9 @@ export function useComposerSelection({
         selections.saveAgentModelVariantForSession(btwComposerSessionId, agent, model.providerId, model.modelId, variant);
     }, [btwComposerSessionId, effectiveBtwSelection, isBtwActive]);
 
-    const [btwModelSelectorOpen, setBtwModelSelectorOpen] = React.useState(false);
+    const [scopedModelSelectorOpen, setScopedModelSelectorOpen] = React.useState(false);
 
-    if (!isBtwActive && btwModelSelectorOpen) setBtwModelSelectorOpen(false);
+    if (!isBtwActive && !columnPinned && scopedModelSelectorOpen) setScopedModelSelectorOpen(false);
 
     const isBtwKey = (event: KeyboardEvent): boolean => {
         const keyColumn = event.target instanceof Element ? event.target.closest('[data-chat-column="pinned"]') : null;
@@ -177,7 +177,7 @@ export function useComposerSelection({
     useKeybinds(isBtwActive ? {
         open_model_selector: (event) => {
             if (!isBtwKey(event) || !btwComposerSessionId) return false;
-            setBtwModelSelectorOpen((open) => !open);
+            setScopedModelSelectorOpen((open) => !open);
         },
         cycle_thinking_variant: cycleBtwThinkingVariant,
         cycle_favorite_model_forward: (event) => cycleBtwFavoriteModel(event, 1),
@@ -187,6 +187,6 @@ export function useComposerSelection({
     return {
         currentProviderId, currentModelId, currentModelMetadata, agents, mailboxTarget, shownSessionId,
         currentAgentName, currentVariant, effectiveBtwSelection, configCatalogLoaded, setAgent,
-        btwModelSelectorOpen, setBtwModelSelectorOpen, pinnedComposerSelection,
+        scopedModelSelectorOpen, setScopedModelSelectorOpen, pinnedComposerSelection,
     };
 }

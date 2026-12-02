@@ -100,7 +100,7 @@ type Dependencies = {
     editorHandlers: Pick<ReturnType<typeof useComposerEditorHandlers>, 'handleEditorChange' | 'handleEditorKeyDown' | 'handleEditorKeyUp' | 'handleEditorSelectionChange' | 'handleEditorBlur'>;
     paste: Pick<ReturnType<typeof useComposerPaste>, 'handlePaste'>;
     dictation: Pick<ReturnType<typeof useComposerDictation>, 'handleDictationInsert' | 'handleDictationInsertAndSend' | 'markDictationStart' | 'recordingActive'>;
-    selection: Pick<ReturnType<typeof useComposerSelection>, 'effectiveBtwSelection' | 'btwModelSelectorOpen' | 'setBtwModelSelectorOpen' | 'pinnedComposerSelection'>;
+    selection: Pick<ReturnType<typeof useComposerSelection>, 'effectiveBtwSelection' | 'scopedModelSelectorOpen' | 'setScopedModelSelectorOpen' | 'pinnedComposerSelection'>;
 };
 
 export function renderComposerForm({
@@ -186,7 +186,7 @@ export function renderComposerForm({
     const { handleDictationInsert, handleDictationInsertAndSend, markDictationStart, recordingActive } = dictation;
     const selectionSessionId = messageSelectionActive ? currentSessionId : null;
     const {
-        effectiveBtwSelection, btwModelSelectorOpen, setBtwModelSelectorOpen, pinnedComposerSelection,
+        effectiveBtwSelection, scopedModelSelectorOpen, setScopedModelSelectorOpen, pinnedComposerSelection,
     } = selection;
 
     return (
@@ -525,8 +525,8 @@ export function renderComposerForm({
                         isBtw={isBtwActive}
                         modelSessionId={btwComposerSessionId}
                         btwSelection={effectiveBtwSelection}
-                        btwModelSelectorOpen={btwModelSelectorOpen}
-                        onBtwModelSelectorOpenChange={setBtwModelSelectorOpen}
+                        scopedModelSelectorOpen={scopedModelSelectorOpen}
+                        onScopedModelSelectorOpenChange={setScopedModelSelectorOpen}
                         pinnedSelection={pinnedComposerSelection}
                         onRunInParallel={!isMobile && !isBtwActive && !columnPinned ? handleRunInParallel : undefined}
                         parallelRun={parallelRun}

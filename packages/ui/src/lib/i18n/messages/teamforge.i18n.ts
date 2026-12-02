@@ -8,7 +8,7 @@ export const teamforgeI18n = {
     "teamforge.agentFiles": "Agent & files",
     "teamforge.message": "Message your team…",
     "teamforge.sendError": "Message failed. Your draft is saved.",
-    "teamforge.mentionHint": "Chat with your team and attach files. Tag @agent for the selected model, or @claude, @gpt, @provider/model.",
+    "teamforge.mentionHint": "Chat and attach files. Tag @agent to invoke the selected model. Type /agents or @agents to choose a model.",
     "teamforge.send": "Send"
   },
   "de": {
@@ -20,7 +20,7 @@ export const teamforgeI18n = {
     "teamforge.agentFiles": "Agent & Dateien",
     "teamforge.message": "Nachricht an dein Team…",
     "teamforge.sendError": "Senden fehlgeschlagen. Dein Entwurf bleibt erhalten.",
-    "teamforge.mentionHint": "Schreibe deinem Team und hänge Dateien an. Nutze @agent für das gewählte Modell oder @claude, @gpt, @provider/model.",
+    "teamforge.mentionHint": "Schreibe und hänge Dateien an. Mit @agent rufst du das gewählte Modell auf. Mit /agents oder @agents wählst du ein Modell.",
     "teamforge.send": "Senden"
   },
   "fr": {
@@ -32,7 +32,7 @@ export const teamforgeI18n = {
     "teamforge.agentFiles": "Agent et fichiers",
     "teamforge.message": "Écrivez à votre équipe…",
     "teamforge.sendError": "Échec de l’envoi. Votre brouillon est conservé.",
-    "teamforge.mentionHint": "Discutez avec votre équipe et joignez des fichiers. Mentionnez @agent pour le modèle choisi, ou @claude, @gpt, @provider/model.",
+    "teamforge.mentionHint": "Discutez et joignez des fichiers. Mentionnez @agent pour appeler le modèle choisi. Tapez /agents ou @agents pour choisir un modèle.",
     "teamforge.send": "Envoyer"
   },
   "nl": {
@@ -44,7 +44,7 @@ export const teamforgeI18n = {
     "teamforge.agentFiles": "Agent en bestanden",
     "teamforge.message": "Bericht aan je team…",
     "teamforge.sendError": "Verzenden mislukt. Je concept blijft bewaard.",
-    "teamforge.mentionHint": "Chat met je team en voeg bestanden toe. Gebruik @agent voor het gekozen model, of @claude, @gpt, @provider/model.",
+    "teamforge.mentionHint": "Chat en voeg bestanden toe. Gebruik @agent voor het geselecteerde model. Typ /agents of @agents om een model te kiezen.",
     "teamforge.send": "Verzenden"
   },
   "es": {
@@ -56,7 +56,7 @@ export const teamforgeI18n = {
     "teamforge.agentFiles": "Agente y archivos",
     "teamforge.message": "Escribe a tu equipo…",
     "teamforge.sendError": "No se pudo enviar. Se conserva tu borrador.",
-    "teamforge.mentionHint": "Chatea con tu equipo y adjunta archivos. Usa @agent para el modelo elegido, o @claude, @gpt, @provider/model.",
+    "teamforge.mentionHint": "Chatea y adjunta archivos. Menciona @agent para invocar el modelo seleccionado. Escribe /agents o @agents para elegir un modelo.",
     "teamforge.send": "Enviar"
   },
   "pt-BR": {
@@ -68,7 +68,7 @@ export const teamforgeI18n = {
     "teamforge.agentFiles": "Agente e arquivos",
     "teamforge.message": "Envie uma mensagem à equipe…",
     "teamforge.sendError": "Falha no envio. Seu rascunho foi preservado.",
-    "teamforge.mentionHint": "Converse com sua equipe e anexe arquivos. Use @agent para o modelo selecionado, ou @claude, @gpt, @provider/model.",
+    "teamforge.mentionHint": "Converse e anexe arquivos. Mencione @agent para chamar o modelo selecionado. Digite /agents ou @agents para escolher um modelo.",
     "teamforge.send": "Enviar"
   },
   "uk": {
@@ -80,7 +80,7 @@ export const teamforgeI18n = {
     "teamforge.agentFiles": "Агент і файли",
     "teamforge.message": "Напишіть команді…",
     "teamforge.sendError": "Не вдалося надіслати. Чернетку збережено.",
-    "teamforge.mentionHint": "Спілкуйтеся з командою та додавайте файли. Позначте @agent для вибраної моделі або @claude, @gpt, @provider/model.",
+    "teamforge.mentionHint": "Спілкуйтеся та додавайте файли. Позначте @agent, щоб викликати вибрану модель. Введіть /agents або @agents, щоб вибрати модель.",
     "teamforge.send": "Надіслати"
   },
   "pl": {
@@ -92,7 +92,7 @@ export const teamforgeI18n = {
     "teamforge.agentFiles": "Agent i pliki",
     "teamforge.message": "Napisz do zespołu…",
     "teamforge.sendError": "Wysyłanie nie powiodło się. Szkic zachowano.",
-    "teamforge.mentionHint": "Rozmawiaj z zespołem i dodawaj pliki. Użyj @agent dla wybranego modelu albo @claude, @gpt, @provider/model.",
+    "teamforge.mentionHint": "Rozmawiaj i dołączaj pliki. Użyj @agent, aby wywołać wybrany model. Wpisz /agents lub @agents, aby wybrać model.",
     "teamforge.send": "Wyślij"
   },
   "tr": {
@@ -104,7 +104,7 @@ export const teamforgeI18n = {
     "teamforge.agentFiles": "Ajan ve dosyalar",
     "teamforge.message": "Ekibine mesaj yaz…",
     "teamforge.sendError": "Mesaj gönderilemedi. Taslağın korundu.",
-    "teamforge.mentionHint": "Ekibinizle sohbet edin ve dosya ekleyin. Seçili model için @agent veya @claude, @gpt, @provider/model etiketini kullanın.",
+    "teamforge.mentionHint": "Sohbet edin ve dosya ekleyin. Seçili modeli çağırmak için @agent yazın. Model seçmek için /agents veya @agents yazın.",
     "teamforge.send": "Gönder"
   },
   "ja": {
@@ -116,7 +116,7 @@ export const teamforgeI18n = {
     "teamforge.agentFiles": "エージェントとファイル",
     "teamforge.message": "チームにメッセージ…",
     "teamforge.sendError": "送信できませんでした。下書きは保持されています。",
-    "teamforge.mentionHint": "チームと会話してファイルを添付できます。選択したモデルには @agent、または @claude、@gpt、@provider/model を指定してください。",
+    "teamforge.mentionHint": "チャットしてファイルを添付できます。@agent で選択中のモデルを呼び出します。/agents または @agents でモデルを選択できます。",
     "teamforge.send": "送信"
   },
   "ko": {
@@ -128,7 +128,7 @@ export const teamforgeI18n = {
     "teamforge.agentFiles": "에이전트 및 파일",
     "teamforge.message": "팀에 메시지 보내기…",
     "teamforge.sendError": "전송에 실패했습니다. 초안은 유지됩니다.",
-    "teamforge.mentionHint": "팀과 대화하고 파일을 첨부하세요. 선택한 모델은 @agent, 다른 모델은 @claude, @gpt, @provider/model로 호출하세요.",
+    "teamforge.mentionHint": "대화하고 파일을 첨부하세요. @agent로 선택한 모델을 호출하세요. /agents 또는 @agents를 입력하면 모델을 선택할 수 있습니다.",
     "teamforge.send": "보내기"
   },
   "zh-CN": {
@@ -140,7 +140,7 @@ export const teamforgeI18n = {
     "teamforge.agentFiles": "智能体和文件",
     "teamforge.message": "给团队发消息…",
     "teamforge.sendError": "发送失败。草稿已保留。",
-    "teamforge.mentionHint": "与团队聊天并附加文件。使用 @agent 调用所选模型，也可使用 @claude、@gpt 或 @provider/model。",
+    "teamforge.mentionHint": "聊天并附加文件。使用 @agent 调用所选模型。输入 /agents 或 @agents 选择模型。",
     "teamforge.send": "发送"
   },
   "zh-TW": {
@@ -152,7 +152,7 @@ export const teamforgeI18n = {
     "teamforge.agentFiles": "代理程式與檔案",
     "teamforge.message": "傳送訊息給團隊…",
     "teamforge.sendError": "傳送失敗。草稿已保留。",
-    "teamforge.mentionHint": "與團隊聊天並附加檔案。使用 @agent 呼叫所選模型，也可使用 @claude、@gpt 或 @provider/model。",
+    "teamforge.mentionHint": "聊天並附加檔案。使用 @agent 呼叫所選模型。輸入 /agents 或 @agents 選擇模型。",
     "teamforge.send": "傳送"
   },
   "ar": {
@@ -164,7 +164,7 @@ export const teamforgeI18n = {
     "teamforge.agentFiles": "الوكيل والملفات",
     "teamforge.message": "أرسل رسالة إلى فريقك…",
     "teamforge.sendError": "تعذر الإرسال. تم الاحتفاظ بمسودتك.",
-    "teamforge.mentionHint": "تحدث مع فريقك وأرفق الملفات. استخدم @agent للنموذج المحدد أو @claude أو @gpt أو @provider/model.",
+    "teamforge.mentionHint": "تحدث وأرفق الملفات. استخدم @agent لاستدعاء النموذج المحدد. اكتب /agents أو @agents لاختيار نموذج.",
     "teamforge.send": "إرسال"
   },
   "he": {
@@ -176,7 +176,7 @@ export const teamforgeI18n = {
     "teamforge.agentFiles": "סוכן וקבצים",
     "teamforge.message": "כתבו הודעה לצוות…",
     "teamforge.sendError": "השליחה נכשלה. הטיוטה נשמרה.",
-    "teamforge.mentionHint": "שוחחו עם הצוות וצרפו קבצים. השתמשו ב־@agent למודל שנבחר, או ב־@claude, @gpt, @provider/model.",
+    "teamforge.mentionHint": "שוחחו וצרפו קבצים. תייגו @agent כדי להפעיל את המודל שנבחר. הקלידו /agents או @agents כדי לבחור מודל.",
     "teamforge.send": "שליחה"
   }
 } as const;

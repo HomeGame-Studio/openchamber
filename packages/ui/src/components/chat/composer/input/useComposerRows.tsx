@@ -8,6 +8,7 @@ import type { useComposerReferenceActions } from './useComposerReferenceActions'
 import type { useComposerQueueState } from './useComposerQueueState';
 import type { useComposerQueueActions } from './useComposerQueueActions';
 import type { useComposerPreferences } from './useComposerPreferences';
+import type { useComposerMobilePanels } from './useComposerMobilePanels';
 import type { useComposerMobileShell } from './useComposerMobileShell';
 import type { useComposerInlineContext } from './useComposerInlineContext';
 import type { useComposerEditorState } from './useComposerEditorState';
@@ -38,6 +39,7 @@ import { MemoMobileModelButton, MemoMobileEffortButton, MemoMobileAgentButton } 
 const CREATING_SESSION_LINE_DELAY_MS = 300;
 
 type Dependencies = {
+    mobilePanels: Pick<ReturnType<typeof useComposerMobilePanels>, 'mobileControlsPanel' | 'setMobileControlsPanel'>;
     props: Pick<ChatInputProps, 'active'>;
     draftText: Pick<ReturnType<typeof useComposerDraftText>, 'setMessage'>;
     editorState: Pick<ReturnType<typeof useComposerEditorState>, 'composerRef'>;
@@ -58,7 +60,7 @@ type Dependencies = {
 };
 
 export function useComposerRows({
-    props, draftText, editorState, i18n, preferences, mobileShell: mobile, inlineContext, referenceActions,
+    props, draftText, editorState, i18n, preferences, mobilePanels, mobileShell: mobile, inlineContext, referenceActions,
     sendAvailability, sessionScope, queueState, draftTarget, selection, queueActions, sessionLifecycle,
     editorActions, referencePicker,
 }: Dependencies) {
@@ -214,6 +216,8 @@ export function useComposerRows({
                     sessionId={btwComposerSessionId}
                     selection={effectiveBtwSelection}
                     rememberVariantPicks={false}
+                    mobilePanel={mobilePanels.mobileControlsPanel}
+                    onMobilePanelChange={mobilePanels.setMobileControlsPanel}
                 />
             ) : (
                 <>

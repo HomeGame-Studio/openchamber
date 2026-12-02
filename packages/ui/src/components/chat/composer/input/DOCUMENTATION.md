@@ -179,3 +179,9 @@ commands retain native execution. Human messages bypass parallel runs, model
 requirements, agent queue consumption and permission dismissal. Intake, citations,
 inline context, draft clearing and failed-send restoration use the same path.
 Without channel context the native composer behavior is unchanged.
+
+In a live Teamforge runtime, typing `/agents` or `@agents` alone opens the
+existing model picker. The command is consumed locally, with no prompt or team
+message sent and no attachments consumed. Main, pinned, BTW and mobile composers
+open their own model controls; restored drafts do not trigger the shortcut.
+Coding-agent selection stays in the existing composer control.

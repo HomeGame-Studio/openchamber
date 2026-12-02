@@ -173,7 +173,7 @@ const settle = async () => {
   clockNow = end;
 };
 
-type Composer = {
+export type Composer = {
   sessionId: string;
   container: HTMLDivElement;
   view: InstanceType<typeof EditorView>;
@@ -183,7 +183,7 @@ type Composer = {
   choose: (text: string) => Promise<void>;
 };
 
-type ComposerOptions = { startDirectory: string | null; pinned?: boolean; column?: boolean };
+export type ComposerOptions = { startDirectory: string | null; pinned?: boolean; column?: boolean };
 
 // Bun starts the next test when one times out, but the timed-out body keeps running. Its act() would
 // overlap the next test's, and React then stops rendering inside act() for the rest of the file, so
@@ -788,3 +788,6 @@ test('a team send prepared before switching away and back cannot reach the serve
   expect(rejected).toBe(true);
   expect(teamRequests).toHaveLength(0);
 });
+
+const { registerModelShortcutTests } = await import('./teamModelShortcutCases');
+registerModelShortcutTests({ withComposer, attachTeamFile, settle, teamRequests });
