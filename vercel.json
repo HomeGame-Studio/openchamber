@@ -1,6 +1,6 @@
 {
   "version": 2,
-  "buildCommand": "bun run build:web && node deployment/teamforge/scripts/install-gh.mjs && bun scripts/package-teamforge.mjs",
+  "buildCommand": "bun test packages/ui/src/components/model-picker/virtualScrollMargin.test.ts && bun run build:web && node deployment/teamforge/scripts/install-gh.mjs && bun scripts/package-teamforge.mjs",
   "functions": {
     "api/chat.js": {
       "maxDuration": 300

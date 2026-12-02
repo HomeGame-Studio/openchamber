@@ -22,6 +22,13 @@ composer. The Vercel control plane owns identity, invitations and channel access
 
 ## Decisions
 
+### Why channel startup belongs to the main layout
+
+Channel discovery and selection run outside the session sidebar's error boundary.
+A session-list rendering failure must not unmount channel initialization or the
+channel controls. Opening a workspace reveals the sidebar and selects its shared
+conversation; members can collapse the sidebar again afterwards.
+
 ### Why human chat uses the existing inbox
 
 OpenCode already persists and broadcasts non-generating context records. Using

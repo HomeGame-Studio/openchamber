@@ -1,14 +1,12 @@
 import { Button } from '@/components/ui/button';
 import { useI18n } from '@/lib/i18n';
 import { useTeamforge } from '@/lib/teamforge/context';
-import { useTeamforgeWorkspace } from '@/lib/teamforge/useTeamforgeWorkspace';
 import { openSession } from '@/lib/router/openSessionFromRoute';
 
 export function TeamChannels() {
     const { t } = useI18n();
     const data = useTeamforge(state => state.data);
     const failed = useTeamforge(state => state.failed);
-    useTeamforgeWorkspace();
     if (failed) return <p role="alert" className="px-3 py-2 typography-meta text-muted-foreground">{t('teamforge.accessError')}</p>;
     if (!data) return null;
     const manage = new URL('/collaborate.html', data.portal);

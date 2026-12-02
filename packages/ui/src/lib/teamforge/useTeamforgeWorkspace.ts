@@ -4,6 +4,7 @@ import { isWebRuntime } from '@/lib/desktop';
 import { loadTeamforge } from './context';
 import { subscribeRuntimeEndpointChanged } from '@/lib/runtime-switch';
 import { openSession } from '@/lib/router/openSessionFromRoute';
+import { useUIStore } from '@/stores/useUIStore';
 
 export function useTeamforgeWorkspace() {
     React.useEffect(() => {
@@ -12,7 +13,9 @@ export function useTeamforgeWorkspace() {
         const load = () => {
             controller.abort(); controller = new AbortController();
             void loadTeamforge(controller.signal).then(result => {
-                if (result) void openSession(result.sessionId, { directory: '/vercel/sandbox' });
+                if (!result) return;
+                useUIStore.getState().setSidebarOpen(true);
+                void openSession(result.sessionId, { directory: '/vercel/sandbox' });
             });
         };
         load();

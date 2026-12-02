@@ -1,4 +1,5 @@
 import { TeamChannels } from '@/components/teamforge/TeamChannels';
+import { useTeamforgeWorkspace } from '@/lib/teamforge/useTeamforgeWorkspace';
 import React from 'react';
 import { Header } from './Header';
 import { Sidebar } from './Sidebar';
@@ -90,13 +91,14 @@ const LeftSidebar = React.memo<{ isMobile: boolean }>(({ isMobile }) => {
             peek={peek}
         >
             <TeamChannels />
-            <SessionSidebar isVisible={isSidebarOpen || peek.state !== false} listControlsSlot={listControlsSlot} />
+            <ErrorBoundary><SessionSidebar isVisible={isSidebarOpen || peek.state !== false} listControlsSlot={listControlsSlot} /></ErrorBoundary>
         </Sidebar>
     );
 });
 LeftSidebar.displayName = 'LeftSidebar';
 
 export const MainLayout: React.FC = () => {
+    useTeamforgeWorkspace();
     useSessionListSync({ isVSCode: false });
     usePaletteShortcuts();
     useTerminalSessionKeepalive();
