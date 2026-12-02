@@ -159,3 +159,32 @@ connection tracking; it does not restart OpenCode, reset its history, or rotate
 the runtime credential. Real HTTP tests exercise authorization and model-change
 disconnects, disconnects before and during upstream responses, truncated
 responses, and maintenance admission while a write is pending.
+
+## Downloadable artifacts and AI images
+
+Channel startup provisions a versioned, root-owned Python environment under
+`/opt/teamforge/artifact-tools`, exposed as `/opt/teamforge/artifact-tools/teamforge-python`. The installer
+uses pinned wheel hashes from `lib/artifact-tools.lock`, accepts no repository
+requirements or installation scripts, and verifies imports as builder before
+atomically activating a release. Existing releases survive failed installations.
+Agents execute generation code as builder; project Python and dependency files
+are unchanged. The lockfile must be included in the collaboration function bundle.
+
+The toolkit supplies python-pptx (PPTX), python-docx (DOCX), openpyxl (XLSX),
+ReportLab (PDF), and Pillow (raster images). Python also supplies CSV, JSON,
+text, HTML, SVG/XML and ZIP writing. The agent saves requested artifacts under
+`/vercel/sandbox/outputs`, validates them and returns absolute Markdown file links.
+Native file views offer Download through the existing channel-authenticated raw
+file route. A format extension alone is never evidence of successful generation.
+Live Google Sheets or Docs creation requires a separate authorized Google
+integration; the current output is an importable XLSX/CSV or DOCX file.
+
+After the native server is ready, startup enables OpenChamber's existing
+`openchamber_image` tool and selects the catalog-verified Gateway image model
+`vercel/bfl/flux-2-klein-4b` when none is selected. This uses the existing Gateway
+credential injection; no image API key is written into the workspace. A successful
+first configuration is recorded on the runtime. Later opens preserve an explicitly
+disabled image tool and any model selection. Only the two image settings are
+updated through OpenChamber's settings API. Native image results render in chat
+and use its existing generated-image download handling; Pillow supports requested
+format conversions after generation completes.

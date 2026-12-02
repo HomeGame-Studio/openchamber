@@ -20,7 +20,7 @@
     },
     "api/collaboration.js": {
       "maxDuration": 600,
-      "includeFiles": "deployment/teamforge/{lib/channel-gateway.mjs,lib/agent-broker.mjs,lib/agent-github-cli.mjs,public/openchamber-build.json}"
+      "includeFiles": "deployment/teamforge/{lib/channel-gateway.mjs,lib/agent-broker.mjs,lib/agent-github-cli.mjs,lib/artifact-tools.lock,public/openchamber-build.json}"
     }
   },
   "framework": null,

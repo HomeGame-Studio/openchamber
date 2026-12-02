@@ -1,6 +1,8 @@
 import { Sandbox } from '@vercel/sandbox';
 import { readFile } from 'node:fs/promises';
 import { configureAgentNetwork } from './agent-network.mjs';
+import { provisionArtifactTools } from './artifact-tools.mjs';
+import { configureImageGeneration } from './image-generation.mjs';
 import { repoCloneAuth } from './github-app.mjs';
 import { sealConnection, openConnection } from './github-connection.mjs';
 import { secret, digest, CollaborationError } from './collaboration-store.mjs';
@@ -87,6 +89,7 @@ export async function openChannelRuntime(store, channel, portal) {
     if (channel.repo) await prepareRepository(sandbox, channel.repo);
     const token = openConnection(record.credential, `runtime:${channel.id}`).token;
     await configureAgentNetwork(sandbox, portal, process.env.AI_GATEWAY_API_KEY);
+    await provisionArtifactTools(sandbox);
     const origin = sandbox.domain(1024);
     await checked(await sandbox.runCommand('bash', ['-lc', 'mkdir -p /home/ubuntu/teamforge-staging; chmod 700 /home/ubuntu/teamforge-staging']), 'Could not prepare protected runtime configuration.');
     await sandbox.writeFiles([
@@ -119,7 +122,8 @@ GitHub publishing uses the connected channel repository. Keep credentials out of
 When the user asks to push or open a PR: make and test the requested change, commit it locally, then run teamforge-github publish --branch teamforge/<task-name> --title "<PR title>" --body-file <description-file>. This publishes the branch and opens a draft PR. For only a branch, use teamforge-github push --branch teamforge/<task-name>. Run teamforge-github --help for syntax. Share the returned PR URL in chat.
 Publish only after the user requests it. Do not publish secrets, merge PRs, change the default branch, force-push, or use another repository. If no repository is connected, ask the owner to connect one from the channel landing page.
 When asked for a downloadable document, presentation, spreadsheet, PDF, or image, create the actual file under /vercel/sandbox/outputs and validate its format before replying. Return a Markdown link with its absolute workspace path so teammates can open it and use Download. Do not return only generation code or rename plain text to a binary file extension. Keep any temporary generation dependencies outside the repository's dependency files.
-Use PPTX for PowerPoint, XLSX or CSV for spreadsheets, DOCX for Word, and the requested PDF or image format when the available tools support it. If a required tool or image model is unavailable, explain that limitation. Creating a live Google Sheet or Google Doc requires an authorized Google integration; without one, provide an importable file and clearly state that it has not been uploaded to Google Drive.
+Use /opt/teamforge/artifact-tools/teamforge-python for file generation: python-pptx for PPTX, python-docx for DOCX, openpyxl for XLSX, reportlab for PDF, and Pillow for PNG, JPEG, WebP, GIF, TIFF, BMP and ICO. Python standard libraries support CSV, JSON, text, HTML, SVG and ZIP. This isolated toolkit is preinstalled; do not change the project dependencies. Reopen Office files with the corresponding library and verify raster images with Pillow before sharing.
+For AI-generated or edited images, use the enabled openchamber_image tool and wait for its completed result before claiming success. Its generated image appears in chat; share the returned file path for download. Use /opt/teamforge/artifact-tools/teamforge-python and Pillow to convert the completed image if another image format is requested. Do not substitute a drawn placeholder for an AI-generated image. If generation fails, report the actual failure. Creating a live Google Sheet or Google Doc requires an authorized Google integration; without one, provide an importable file and clearly state that it has not been uploaded to Google Drive.
 `], timeoutMs: 10000 }), 'Could not update connected-tool instructions.');
     if (record.build !== build.sha256) {
       await installFork(sandbox, build, portal);
@@ -127,7 +131,8 @@ Use PPTX for PowerPoint, XLSX or CSV for spreadsheets, DOCX for Word, and the re
     }
     await ensureOpenChamber(sandbox);
     await checked(await sandbox.runCommand({ cmd: 'node', args: ['--input-type=module', '-e', 'for(let i=0;i<60;i++){try{const h=await(await fetch("http://127.0.0.1:3000/health")).json(); const gate=await fetch("http://127.0.0.1:1024/"); if(h.isOpenCodeReady&&gate.status===401)process.exit(0)}catch{} await new Promise(r=>setTimeout(r,500))}process.exit(1)'], timeoutMs: 35000 }), 'The agent server is still starting. Reopen the workspace to retry.');
-    record = { ...record, origin, status: 'ready', updatedAt: Date.now() };
+    await configureImageGeneration(sandbox, { enable: !record.imageGenerationConfigured });
+    record = { ...record, origin, status: 'ready', imageGenerationConfigured: true, updatedAt: Date.now() };
     await store.write(`runtime:${channel.id}`, record);
     return { origin, name: sandbox.name };
   } catch (error) {
