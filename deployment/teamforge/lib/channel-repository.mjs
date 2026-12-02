@@ -6,6 +6,16 @@ import { repoCloneAuth } from './github-app.mjs';
 import { prepareCheckout } from './repository-checkout.mjs';
 import { repositorySession } from './repository-session.mjs';
 
+export function recoveredRepository(channel, input) {
+  let repo;
+  try { repo = validateRepoBinding({ repo: input.repo }).repo; } catch (error) { throw new CollaborationError(error.message); }
+  const { context } = validateChannel({ name: channel.name, context: input.context });
+  if (channel.repo.toLowerCase() !== repo.toLowerCase() || channel.context !== context) {
+    throw new CollaborationError('The previous switch finished. Reload repository settings before making another change.', 409);
+  }
+  return channel;
+}
+
 export function channelLease(store, id, token) {
   let lost = false;
   const renew = async () => { if (!await store.renew(id, token)) lost = true; };

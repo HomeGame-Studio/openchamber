@@ -1,6 +1,15 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { setChannelRepository, boundPublishInput } from '../lib/channel-repository.mjs';
+import { setChannelRepository, boundPublishInput, recoveredRepository } from '../lib/channel-repository.mjs';
+
+test('recovery accepts the same normalized request and rejects different repository or context', () => {
+  const channel = { name: 'room', repo: 'HomeGame-Studio/b', context: 'Build B' };
+  assert.equal(recoveredRepository(channel, { repo: 'https://github.com/HomeGame-Studio/b.git', context: ' Build B ' }), channel);
+  for (const input of [
+    { repo: 'HomeGame-Studio/c', context: 'Build B' },
+    { repo: 'HomeGame-Studio/b', context: 'New instructions' },
+  ]) assert.throws(() => recoveredRepository(channel, input), error => error.status === 409);
+});
 
 function fixture() {
   let channel = { id: 'room', name: 'room', repo: 'HomeGame-Studio/a', context: 'A', githubUserId: 'owner' };

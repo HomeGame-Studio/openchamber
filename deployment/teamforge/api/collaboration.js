@@ -1,4 +1,4 @@
-import { setChannelRepository, boundPublishInput } from '../lib/channel-repository.mjs';
+import { setChannelRepository, boundPublishInput, recoveredRepository } from '../lib/channel-repository.mjs';
 import { createClerkClient } from '@clerk/backend';
 import { requireAuth } from '../lib/auth.mjs';
 import { acquireCollaborationStore, requireCollaborationStorage, CollaborationError, digest, secret } from '../lib/collaboration-store.mjs';
@@ -88,7 +88,13 @@ export default async function handler(req, res) {
       if (!actor.owner) throw new CollaborationError('Only the owner can change repositories.', 403);
       const current = await store.channel(actor, id);
       const runtime = await store.read(`runtime:${id}`);
-      if (runtime?.name && !runtime.repositorySwitch) await openChannelRuntime(store, current, portalOrigin());
+      if (runtime?.name) {
+        await openChannelRuntime(store, current, portalOrigin(), { trustApprovals: body.trustApprovals });
+        if (runtime.repositorySwitch) {
+          const recovered = await store.channel(actor, id);
+          return res.status(200).json({ channel: recoveredRepository(recovered, body) });
+        }
+      }
       return res.status(200).json({ channel: await setChannelRepository(store, actor, id, body) });
     }
     if (action === 'accept' && req.method === 'POST') return res.status(200).json({ channel: await store.accept(actor, body.token) });

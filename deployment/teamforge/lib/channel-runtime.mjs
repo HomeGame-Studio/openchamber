@@ -45,7 +45,7 @@ export async function ensureOpenChamber(sandbox) {
   if (probe.exitCode === 0) return;
   await checked(await sandbox.asUser('builder').runCommand({ cmd: '/opt/teamforge/current/node_modules/.bin/openchamber', args: ['serve', '--port', '3000', '--host', '127.0.0.1'], cwd: '/vercel/sandbox', env: { HOME: '/home/builder', OPENCHAMBER_RELAY_HOST: 'off', TEAMFORGE_QUIET_SESSION_MOVE: '1' }, timeoutMs: 60000 }), 'OpenChamber could not start.');
 }
-export async function openChannelRuntime(store, channel, portal) {
+export async function openChannelRuntime(store, channel, portal, { trustApprovals = {} } = {}) {
   const lock = await store.lock(channel.id);
   if (!lock) throw new CollaborationError('This workspace is already starting. Please retry in a moment.', 409);
   const lease = channelLease(store, channel.id, lock);
@@ -59,10 +59,6 @@ export async function openChannelRuntime(store, channel, portal) {
     if (record?.name) {
       sandbox = await Sandbox.get({ name: record.name, resume: true });
       await sandbox.extendTimeout(30 * 60 * 1000);
-      if (record.repositorySwitch) {
-        await ensureOpenChamber(sandbox);
-        ({ channel, record } = await finishRepositorySwitch(store, channel, record, sandbox, lease));
-      }
     } else {
       if (!process.env.AI_GATEWAY_API_KEY) throw new CollaborationError('Model access is not configured.', 503);
       const cloneAuth = channel.repo ? await repoCloneAuth(channel.repo, channel.githubUserId) : null;
@@ -125,6 +121,10 @@ if [ "$version" != "$previous" ] || ! curl -fs --max-time 2 http://127.0.0.1:102
   nohup node /root/teamforge/agent-broker.mjs >agent-broker.log 2>&1 </dev/null &
   printf '%s' "$version" >agent-broker-version
 fi`], timeoutMs: 10000 }), 'The GitHub publishing tool could not start.');
+    if (record.repositorySwitch) {
+      await ensureOpenChamber(sandbox);
+      ({ channel, record } = await finishRepositorySwitch(store, channel, record, sandbox, lease, repositorySession, trustApprovals));
+    }
     await checked(await sandbox.asUser('builder').runCommand({ cmd: 'node', args: ['-e', builderContextScript, `Public HTTPS websites are available through your webfetch and websearch tools. Read linked documentation and search for current information when needed.
 GitHub publishing uses the connected channel repository. Keep credentials out of files, commands, logs, and messages. Do not run gh auth login or ask the user for a token.
 When the user asks to push or open a PR: make and test the requested change, commit it locally, then run teamforge-github publish --branch teamforge/<task-name> --title "<PR title>" --body-file <description-file>. This publishes the branch and opens a draft PR. For only a branch, use teamforge-github push --branch teamforge/<task-name>. Run teamforge-github --help for syntax. Share the returned PR URL in chat.
