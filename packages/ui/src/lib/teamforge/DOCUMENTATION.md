@@ -14,6 +14,9 @@ model selection, drafts and recovery. The Vercel control plane owns identity, in
   404 disables it. Electron, VS Code and Capacitor retain their existing flows.
 - Channel changes navigate to a separate runtime origin. A runtime switch clears
   channel state and rejects pending results from the previous runtime.
+- The main titlebar keeps a labeled return link to the authenticated portal,
+  independent of sidebar visibility. It opens the channel landing page without
+  auto-launch parameters and exits any containing frame in the same tab.
 - Human messages use the native prompt inbox with `resume: false` and
   `metadata.teamforgeHuman`. Older synthetic human records remain readable. They appear
   immediately, remain in shared history, and become context on the next agent turn.

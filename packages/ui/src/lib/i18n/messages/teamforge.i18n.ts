@@ -1,5 +1,6 @@
 export const teamforgeI18n = {
   "en": {
+    "teamforge.backToHome": "Back to Teamforge",
     "teamforge.channels": "Channels",
     "teamforge.manage": "Manage",
     "teamforge.accessError": "Channel access failed. Reopen your workspace.",
@@ -11,6 +12,7 @@ export const teamforgeI18n = {
     "teamforge.send": "Send"
   },
   "de": {
+    "teamforge.backToHome": "Zurück zu Teamforge",
     "teamforge.channels": "Kanäle",
     "teamforge.manage": "Verwalten",
     "teamforge.accessError": "Kanalzugriff fehlgeschlagen. Öffne deinen Arbeitsbereich erneut.",
@@ -22,6 +24,7 @@ export const teamforgeI18n = {
     "teamforge.send": "Senden"
   },
   "fr": {
+    "teamforge.backToHome": "Retour à Teamforge",
     "teamforge.channels": "Canaux",
     "teamforge.manage": "Gérer",
     "teamforge.accessError": "Accès au canal impossible. Rouvrez votre espace.",
@@ -33,6 +36,7 @@ export const teamforgeI18n = {
     "teamforge.send": "Envoyer"
   },
   "nl": {
+    "teamforge.backToHome": "Terug naar Teamforge",
     "teamforge.channels": "Kanalen",
     "teamforge.manage": "Beheren",
     "teamforge.accessError": "Geen toegang tot het kanaal. Open je werkruimte opnieuw.",
@@ -44,6 +48,7 @@ export const teamforgeI18n = {
     "teamforge.send": "Verzenden"
   },
   "es": {
+    "teamforge.backToHome": "Volver a Teamforge",
     "teamforge.channels": "Canales",
     "teamforge.manage": "Administrar",
     "teamforge.accessError": "No se pudo acceder al canal. Vuelve a abrir tu espacio.",
@@ -55,6 +60,7 @@ export const teamforgeI18n = {
     "teamforge.send": "Enviar"
   },
   "pt-BR": {
+    "teamforge.backToHome": "Voltar ao Teamforge",
     "teamforge.channels": "Canais",
     "teamforge.manage": "Gerenciar",
     "teamforge.accessError": "Falha ao acessar o canal. Reabra seu espaço.",
@@ -66,6 +72,7 @@ export const teamforgeI18n = {
     "teamforge.send": "Enviar"
   },
   "uk": {
+    "teamforge.backToHome": "Назад до Teamforge",
     "teamforge.channels": "Канали",
     "teamforge.manage": "Керувати",
     "teamforge.accessError": "Не вдалося відкрити канал. Відкрийте робочий простір знову.",
@@ -77,6 +84,7 @@ export const teamforgeI18n = {
     "teamforge.send": "Надіслати"
   },
   "pl": {
+    "teamforge.backToHome": "Wróć do Teamforge",
     "teamforge.channels": "Kanały",
     "teamforge.manage": "Zarządzaj",
     "teamforge.accessError": "Brak dostępu do kanału. Otwórz ponownie obszar roboczy.",
@@ -88,6 +96,7 @@ export const teamforgeI18n = {
     "teamforge.send": "Wyślij"
   },
   "tr": {
+    "teamforge.backToHome": "Teamforge’a dön",
     "teamforge.channels": "Kanallar",
     "teamforge.manage": "Yönet",
     "teamforge.accessError": "Kanala erişilemedi. Çalışma alanını yeniden aç.",
@@ -99,6 +108,7 @@ export const teamforgeI18n = {
     "teamforge.send": "Gönder"
   },
   "ja": {
+    "teamforge.backToHome": "Teamforge に戻る",
     "teamforge.channels": "チャンネル",
     "teamforge.manage": "管理",
     "teamforge.accessError": "チャンネルにアクセスできません。ワークスペースを開き直してください。",
@@ -110,6 +120,7 @@ export const teamforgeI18n = {
     "teamforge.send": "送信"
   },
   "ko": {
+    "teamforge.backToHome": "Teamforge로 돌아가기",
     "teamforge.channels": "채널",
     "teamforge.manage": "관리",
     "teamforge.accessError": "채널에 접근할 수 없습니다. 작업 공간을 다시 여세요.",
@@ -121,6 +132,7 @@ export const teamforgeI18n = {
     "teamforge.send": "보내기"
   },
   "zh-CN": {
+    "teamforge.backToHome": "返回 Teamforge",
     "teamforge.channels": "频道",
     "teamforge.manage": "管理",
     "teamforge.accessError": "无法访问频道。请重新打开工作区。",
@@ -132,6 +144,7 @@ export const teamforgeI18n = {
     "teamforge.send": "发送"
   },
   "zh-TW": {
+    "teamforge.backToHome": "返回 Teamforge",
     "teamforge.channels": "頻道",
     "teamforge.manage": "管理",
     "teamforge.accessError": "無法存取頻道。請重新開啟工作區。",
@@ -143,6 +156,7 @@ export const teamforgeI18n = {
     "teamforge.send": "傳送"
   },
   "ar": {
+    "teamforge.backToHome": "العودة إلى Teamforge",
     "teamforge.channels": "القنوات",
     "teamforge.manage": "إدارة",
     "teamforge.accessError": "تعذر الوصول إلى القناة. أعد فتح مساحة العمل.",
@@ -154,6 +168,7 @@ export const teamforgeI18n = {
     "teamforge.send": "إرسال"
   },
   "he": {
+    "teamforge.backToHome": "חזרה ל־Teamforge",
     "teamforge.channels": "ערוצים",
     "teamforge.manage": "ניהול",
     "teamforge.accessError": "הגישה לערוץ נכשלה. פתחו מחדש את סביבת העבודה.",

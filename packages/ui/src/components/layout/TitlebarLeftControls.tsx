@@ -1,4 +1,5 @@
 import React from 'react';
+import { TeamforgeHomeLink } from '@/components/teamforge/TeamforgeHomeLink';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
 import { Icon } from '@/components/icon/Icon';
 import { cn } from '@/lib/utils';
@@ -100,6 +101,7 @@ export const TitlebarLeftControls: React.FC = () => {
           </Tooltip>
         ) : null}
 
+        <TeamforgeHomeLink />
         <Tooltip>
           <TooltipTrigger asChild>
             <button

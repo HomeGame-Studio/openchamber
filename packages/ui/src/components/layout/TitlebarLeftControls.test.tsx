@@ -5,6 +5,7 @@ import { Window } from 'happy-dom';
 import { I18nProvider } from '@/lib/i18n';
 import { TooltipProvider } from '@/components/ui/tooltip';
 import { useUIStore } from '@/stores/useUIStore';
+import { useTeamforge } from '@/lib/teamforge/context';
 import { Sidebar } from './Sidebar';
 import { TitlebarLeftControls } from './TitlebarLeftControls';
 
@@ -15,6 +16,7 @@ const descriptors = new Map<string, PropertyDescriptor | undefined>();
 const OVERLAY_SELECTOR = 'div.app-region-no-drag.absolute.inset-s-0.top-0';
 
 beforeEach(() => {
+  useTeamforge.setState({ runtime: '', data: null, failed: false });
   browser = new Window({ url: 'http://localhost' });
   for (const [key, value] of Object.entries({
     window: browser,
@@ -61,6 +63,18 @@ async function renderControls() {
 }
 
 describe('TitlebarLeftControls', () => {
+  for (const open of [true, false]) test(`returns to the Teamforge landing page with the sidebar ${open ? 'open' : 'closed'}`, async () => {
+    useUIStore.getState().setSidebarOpen(open);
+    const channel = { id: 'room', name: 'Room', repo: '' };
+    useTeamforge.setState({ data: { channel, channels: [channel], portal: 'https://teamforge.example', actor: { name: 'Teammate', owner: false }, sessionId: 'ses_shared' } });
+    await renderControls();
+    const link = document.querySelector<HTMLAnchorElement>('a[title="Back to Teamforge"]');
+    expect(link?.textContent).toContain('Back to Teamforge');
+    expect(link?.href).toBe('https://teamforge.example/collaborate.html');
+    expect(link?.target).toBe('_top');
+    await act(async () => { useTeamforge.setState({ data: null }); });
+    expect(document.querySelector('a[title="Back to Teamforge"]')).toBeNull();
+  });
   test('caps the overlay to the sidebar width when the sidebar is open', async () => {
     useUIStore.getState().setSidebarOpen(true);
     await renderControls();
