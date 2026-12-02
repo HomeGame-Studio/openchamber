@@ -127,7 +127,7 @@ async function prepareRepository(sandbox, repo) {
 
 // Install a checksum-pinned package built from this fork. Keep the previous
 // installation intact until the replacement has installed successfully.
-async function installFork(sandbox, build, portal) {
+export async function installFork(sandbox, build, portal) {
   const script = `
 const fs = require('node:fs');
 const cp = require('node:child_process');
@@ -153,7 +153,7 @@ const [portal, hash] = process.argv.slice(1);
   const bytes = Buffer.from(await response.arrayBuffer());
   if (crypto.createHash('sha256').update(bytes).digest('hex') !== hash) throw new Error('Fork package verification failed.');
   fs.writeFileSync(archive, bytes);
-  cp.execFileSync('npm', ['install', '--omit=dev', '--ignore-scripts', archive], {cwd: destination, stdio: 'ignore', timeout: 240000});
+  cp.execFileSync('npm', ['install', '--prefix', destination, '--omit=dev', '--ignore-scripts', archive], {cwd: destination, stdio: 'ignore', timeout: 240000});
   fs.unlinkSync(archive);
   const credential = JSON.parse(fs.readFileSync('/root/teamforge/config.json', 'utf8')).secret;
   const maintenance = async value => fetch('http://127.0.0.1:1024/__teamforge/maintenance?paused=' + value, {method: 'POST', headers: {authorization: 'Bearer ' + credential}, signal: AbortSignal.timeout(10000)});
