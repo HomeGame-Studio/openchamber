@@ -43,6 +43,7 @@ interface ComposerFooterProps {
 
     canSend: boolean;
     canAbort: boolean;
+    followUpReady: boolean;
     hasContent: boolean;
     permissionMode: PermissionMode;
     isPermissionAutoAcceptInteractive: boolean;
@@ -110,6 +111,7 @@ function ComposerFooterView(props: ComposerFooterProps) {
         stopIconSizeClass,
         canSend,
         canAbort,
+        followUpReady,
         hasContent,
         permissionMode,
         isPermissionAutoAcceptInteractive,
@@ -223,6 +225,7 @@ function ComposerFooterView(props: ComposerFooterProps) {
                                     stopIconSizeClass={stopIconSizeClass}
                                     canSend={canSend}
                                     canAbort={canAbort}
+                                    followUpReady={followUpReady}
                                     hasContent={hasContent}
                                     currentSessionId={currentSessionId}
                                     newSessionDraftOpen={newSessionDraftOpen}
@@ -293,6 +296,7 @@ function ComposerFooterView(props: ComposerFooterProps) {
                                 stopIconSizeClass={stopIconSizeClass}
                                 canSend={canSend && parallelRun.runCount >= 2 && !parallelRun.launching}
                                 canAbort={false}
+                                followUpReady={followUpReady}
                                 hasContent={hasContent}
                                 currentSessionId={currentSessionId}
                                 newSessionDraftOpen={newSessionDraftOpen}
@@ -307,6 +311,7 @@ function ComposerFooterView(props: ComposerFooterProps) {
                             stopIconSizeClass={stopIconSizeClass}
                             canSend={canSend}
                             canAbort={canAbort}
+                            followUpReady={followUpReady}
                             hasContent={hasContent}
                             currentSessionId={currentSessionId}
                             newSessionDraftOpen={newSessionDraftOpen}

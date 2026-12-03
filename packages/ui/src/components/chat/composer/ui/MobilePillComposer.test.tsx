@@ -12,7 +12,7 @@ import { useMessageQueueStore, type FollowUpBehavior } from '@/stores/messageQue
 
 import { MobilePillComposer } from './MobilePillComposer';
 
-const renderPill = async (options: { hasContent: boolean; newSessionDraftOpen: boolean; canAbort?: boolean; dictationEnabled?: boolean; followUpBehavior?: FollowUpBehavior }) => {
+const renderPill = async (options: { hasContent: boolean; newSessionDraftOpen: boolean; canAbort?: boolean; followUpReady?: boolean; dictationEnabled?: boolean; followUpBehavior?: FollowUpBehavior }) => {
     const win = new Window({ url: 'http://localhost' });
     Object.defineProperty(win.navigator, 'mediaDevices', {
         value: { getUserMedia: () => Promise.resolve() },
@@ -40,6 +40,7 @@ const renderPill = async (options: { hasContent: boolean; newSessionDraftOpen: b
                 hasContent={options.hasContent}
                 isVSCode={false}
                 canAbort={options.canAbort ?? false}
+                followUpReady={options.followUpReady ?? true}
                 footerIconButtonClass="icon-button"
                 iconSizeClass="icon-size"
                 sendIconSizeClass="send-icon-size"
@@ -62,7 +63,8 @@ const renderPill = async (options: { hasContent: boolean; newSessionDraftOpen: b
             const action = container.querySelector<HTMLButtonElement>(`[aria-label="${label}"]`);
             expect(action).not.toBeNull();
             await act(async () => { action?.click(); });
-            expect(primaryActions).toBe(1);
+            expect(primaryActions).toBe(options.canAbort && options.followUpReady === false ? 0 : 1);
+            expect(action?.disabled).toBe(Boolean(options.canAbort && options.followUpReady === false));
         }
         return container.innerHTML;
     } finally {
@@ -95,6 +97,12 @@ describe('MobilePillComposer', () => {
         expect(stop).toBeLessThan(queue);
         // One disc: Send's. Stop beside it is a bare icon.
         expect(markup.match(/oc-action-disc/g)).toHaveLength(1);
+    });
+
+    test('a busy session keeps its mobile Queue disabled while the model picker loads', async () => {
+        const markup = await renderPill({ hasContent: true, newSessionDraftOpen: false, canAbort: true, followUpReady: false });
+        expect(markup).toContain('aria-label="Queue message"');
+        expect(markup).toContain('aria-label="Stop generating"');
     });
 
     test('the same disc sends when follow-ups steer', async () => {

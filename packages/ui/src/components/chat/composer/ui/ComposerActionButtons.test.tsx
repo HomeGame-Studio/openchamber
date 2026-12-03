@@ -12,6 +12,7 @@ import { ComposerActionButtons } from './ComposerActionButtons';
 
 type RenderOptions = {
     canSend?: boolean;
+    followUpReady?: boolean;
     canAbort?: boolean;
     hasContent?: boolean;
     followUpBehavior?: FollowUpBehavior;
@@ -44,6 +45,7 @@ const renderActions = async (options: RenderOptions) => {
                     sendIconSizeClass="send-icon-size"
                     stopIconSizeClass="stop-icon-size"
                     canSend={options.canSend ?? true}
+                    followUpReady={options.followUpReady ?? true}
                     canAbort={options.canAbort ?? false}
                     hasContent={options.hasContent ?? true}
                     currentSessionId="session-1"
@@ -88,6 +90,16 @@ describe('ComposerActionButtons', () => {
         expect(buttons[0]?.markup).toContain('#oc-arrow-up');
         expect(primaryActions).toBe(1);
         expect(aborts).toBe(0);
+    });
+
+    test('a busy session keeps Queue disabled until its model selection is ready', async () => {
+        const held = await renderActions({ canAbort: true, followUpReady: false, click: true });
+        expect(held.buttons[0]?.label).toBe('Queue message');
+        expect(held.buttons[0]?.disabled).toBe(true);
+        expect(held.primaryActions).toBe(0);
+        const ready = await renderActions({ canAbort: true, followUpReady: true, click: true });
+        expect(ready.buttons[0]?.disabled).toBe(false);
+        expect(ready.primaryActions).toBe(1);
     });
 
     test('the same disc steers when follow-ups steer', async () => {

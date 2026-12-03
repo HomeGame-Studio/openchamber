@@ -189,3 +189,12 @@ existing model picker. The command is consumed locally, with no prompt or team
 message sent and no attachments consumed. Main, pinned, BTW and mobile composers
 open their own model controls; restored drafts do not trigger the shortcut.
 Coding-agent selection stays in the existing composer control.
+
+Follow-up controls require a complete picker selection or a leading model alias
+that resolves in the active Teamforge catalog. Readiness observes catalog, agent,
+runtime context and leading-token changes. Prompt-body edits reuse the resolution
+so typing after the alias does not scan the catalog. A late join can receive busy status
+before those IDs hydrate; a session record alone does not choose a different
+model for that draft. Keyboard queue attempts without a resolved model preserve
+the draft and show the existing model-selection error. Once selected, queue
+capture retains that model and effort; a resolvable leading alias can override it.

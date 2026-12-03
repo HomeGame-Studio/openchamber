@@ -19,6 +19,7 @@ type ComposerActionButtonsProps = {
     stopIconSizeClass: string;
     canSend: boolean;
     canAbort: boolean;
+    followUpReady: boolean;
     hasContent: boolean;
     currentSessionId: string | null;
     newSessionDraftOpen: boolean;
@@ -36,6 +37,7 @@ export const ComposerActionButtons = React.memo(function ComposerActionButtons(p
         stopIconSizeClass,
         canSend,
         canAbort,
+        followUpReady,
         hasContent,
         currentSessionId,
         newSessionDraftOpen,
@@ -77,7 +79,7 @@ export const ComposerActionButtons = React.memo(function ComposerActionButtons(p
 
     const followUp = canAbort;
     const sendEnabled = followUp
-        ? Boolean(currentSessionId)
+        ? followUpReady && Boolean(currentSessionId)
         : canSend && Boolean(currentSessionId || newSessionDraftOpen);
     const sendText = followUp
         ? t(queuesFollowUp ? 'chat.chatInput.actions.queueMessageAria' : 'chat.chatInput.actions.sendMessageAria')
@@ -144,6 +146,7 @@ export const ComposerActionButtons = React.memo(function ComposerActionButtons(p
     && prev.stopIconSizeClass === next.stopIconSizeClass
     && prev.canSend === next.canSend
     && prev.canAbort === next.canAbort
+    && prev.followUpReady === next.followUpReady
     && prev.hasContent === next.hasContent
     && prev.currentSessionId === next.currentSessionId
     && prev.newSessionDraftOpen === next.newSessionDraftOpen

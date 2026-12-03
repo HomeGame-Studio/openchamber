@@ -99,7 +99,7 @@ type Dependencies = {
     editorHandlers: Pick<ReturnType<typeof useComposerEditorHandlers>, 'handleEditorChange' | 'handleEditorKeyDown' | 'handleEditorKeyUp' | 'handleEditorSelectionChange' | 'handleEditorBlur'>;
     paste: Pick<ReturnType<typeof useComposerPaste>, 'handlePaste'>;
     dictation: Pick<ReturnType<typeof useComposerDictation>, 'handleDictationInsert' | 'handleDictationInsertAndSend' | 'markDictationStart' | 'recordingActive'>;
-    selection: Pick<ReturnType<typeof useComposerSelection>, 'effectiveBtwSelection' | 'scopedModelSelectorOpen' | 'setScopedModelSelectorOpen' | 'pinnedComposerSelection'>;
+    selection: Pick<ReturnType<typeof useComposerSelection>, 'followUpReady' | 'effectiveBtwSelection' | 'scopedModelSelectorOpen' | 'setScopedModelSelectorOpen' | 'pinnedComposerSelection'>;
 };
 
 export function renderComposerForm({
@@ -185,7 +185,7 @@ export function renderComposerForm({
     const { handleDictationInsert, handleDictationInsertAndSend, markDictationStart, recordingActive } = dictation;
     const selectionSessionId = messageSelectionActive ? currentSessionId : null;
     const {
-        effectiveBtwSelection, scopedModelSelectorOpen, setScopedModelSelectorOpen, pinnedComposerSelection,
+        followUpReady, effectiveBtwSelection, scopedModelSelectorOpen, setScopedModelSelectorOpen, pinnedComposerSelection,
     } = selection;
 
     return (
@@ -290,6 +290,7 @@ export function renderComposerForm({
                         hasContent={Boolean(hasContent) && !pendingFirstSend}
                         isVSCode={isVSCode}
                         canAbort={canAbort}
+                        followUpReady={followUpReady}
                         footerIconButtonClass={footerIconButtonClass}
                         iconSizeClass={iconSizeClass}
                         sendIconSizeClass={sendIconSizeClass}
@@ -497,6 +498,7 @@ export function renderComposerForm({
                         stopIconSizeClass={stopIconSizeClass}
                         canSend={canSend}
                         canAbort={canAbort}
+                        followUpReady={followUpReady}
                         hasContent={Boolean(hasContent)}
                         permissionMode={shownPermissionMode}
                         isPermissionAutoAcceptInteractive={isPermissionAutoAcceptInteractive}

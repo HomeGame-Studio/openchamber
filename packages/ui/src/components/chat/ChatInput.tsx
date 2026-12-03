@@ -75,7 +75,7 @@ const ChatInputComponent: React.FC<ChatInputProps> = ({
     const largePasteState = useComposerLargePasteState();
     const dictationState = useComposerDictationState();
     const sessionScope = useComposerSessionScope({ column, draftText });
-    const selection = useComposerSelection({ column, editorState, sessionScope });
+    const selection = useComposerSelection({ column, editorState, sessionScope, draftText });
     const preferences = useComposerPreferences();
     const largePasteScope = useComposerLargePasteScope({
         ...sessionScope, ...preferences, ...largePasteState, ...editorState,

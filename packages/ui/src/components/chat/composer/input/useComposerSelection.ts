@@ -2,6 +2,10 @@ import type { useComposerSessionScope } from './useComposerSessionScope';
 import type { useComposerEditorState } from './useComposerEditorState';
 import type { useComposerColumn } from './useComposerColumn';
 import React from 'react';
+import type { useComposerDraftText } from './useComposerDraftText';
+import { useComposerTextValue } from '../state/composerText';
+import { useTeamforge } from '@/lib/teamforge/context';
+import { resolveTeamModel } from '@/lib/teamforge/models';
 import { resolveModelMetadata, useConfigStore } from '@/stores/useConfigStore';
 import { filterVisibleAgents } from '@/stores/useAgentsStore';
 import { useUIStore } from '@/stores/useUIStore';
@@ -18,19 +22,20 @@ import { getNextFavoriteModel } from '@/lib/modelRefs';
 import { modelVariantNames, nextThinkingVariant } from '@/lib/modelVariants';
 
 type Dependencies = {
+    draftText: Pick<ReturnType<typeof useComposerDraftText>, 'composerText'>;
     column: Pick<ReturnType<typeof useComposerColumn>, 'columnPinned'>;
     editorState: Pick<ReturnType<typeof useComposerEditorState>, 'composerFormRef'>;
-    sessionScope: Pick<ReturnType<typeof useComposerSessionScope>, 'currentSessionId' | 'currentDirectory' | 'isBtwActive' | 'btwComposerSessionId' | 'sessionAgentPick' | 'btwAgentSelection' | 'btwModelSelection' | 'spaceTarget'>;
+    sessionScope: Pick<ReturnType<typeof useComposerSessionScope>, 'activeRuntimeKey' | 'inputMode' | 'currentSessionId' | 'currentDirectory' | 'isBtwActive' | 'btwComposerSessionId' | 'sessionAgentPick' | 'btwAgentSelection' | 'btwModelSelection' | 'spaceTarget'>;
 };
 
 export function useComposerSelection({
-    column, editorState, sessionScope,
+    column, editorState, sessionScope, draftText,
 }: Dependencies) {
     const { columnPinned } = column;
     const { composerFormRef } = editorState;
     const {
         currentSessionId, currentDirectory, isBtwActive, btwComposerSessionId, sessionAgentPick,
-        btwAgentSelection, btwModelSelection, spaceTarget,
+        btwAgentSelection, btwModelSelection, spaceTarget, activeRuntimeKey, inputMode,
     } = sessionScope;
 
     useComposerFollowsSpace(columnPinned ? null : spaceTarget, currentSessionId ?? null);
@@ -114,6 +119,19 @@ export function useComposerSelection({
         composerVariant: btwComposerVariant,
     }), [agents, autoReady, btwAgentSelection, btwComposerVariant, btwModelSelection, btwSavedVariant, currentModelId, currentProviderId, spaceOffer, usableProviders]);
 
+    const leadingToken = useComposerTextValue(draftText.composerText, text => /^\s*(@\S*)/.exec(text)?.[1] ?? '');
+    const teamRuntime = useTeamforge(state => Boolean(state.data && state.runtime === activeRuntimeKey));
+    const followUpProviderId = isBtwActive ? effectiveBtwSelection.model?.providerId : currentProviderId;
+    const followUpModelId = isBtwActive ? effectiveBtwSelection.model?.modelId : currentModelId;
+    const followUpReady = React.useMemo(() => {
+        if (followUpProviderId && followUpModelId) return true;
+        if (!teamRuntime || inputMode !== 'normal' || !leadingToken) return false;
+        const resolved = resolveTeamModel(leadingToken, {
+            providerId: followUpProviderId ?? '', modelId: followUpModelId ?? '',
+        }, providerCatalog, allAgents);
+        return !('error' in resolved) && Boolean(resolved.model.providerId && resolved.model.modelId);
+    }, [allAgents, followUpModelId, followUpProviderId, inputMode, leadingToken, providerCatalog, teamRuntime]);
+
     React.useEffect(() => {
         const { model, agent, variant } = effectiveBtwSelection;
         if (!isBtwActive || !btwComposerSessionId || !model || !agent) return;
@@ -187,6 +205,6 @@ export function useComposerSelection({
     return {
         currentProviderId, currentModelId, currentModelMetadata, agents, mailboxTarget, shownSessionId,
         currentAgentName, currentVariant, effectiveBtwSelection, configCatalogLoaded, setAgent,
-        scopedModelSelectorOpen, setScopedModelSelectorOpen, pinnedComposerSelection,
+        scopedModelSelectorOpen, setScopedModelSelectorOpen, pinnedComposerSelection, followUpReady,
     };
 }

@@ -23,6 +23,7 @@ export interface MobilePillComposerProps {
     hasContent: boolean;
     isVSCode: boolean;
     canAbort: boolean;
+    followUpReady: boolean;
     footerIconButtonClass: string;
     iconSizeClass: string;
     sendIconSizeClass: string;
@@ -52,6 +53,7 @@ export function MobilePillComposer(props: MobilePillComposerProps) {
         hasContent,
         isVSCode,
         canAbort,
+        followUpReady,
         footerIconButtonClass,
         iconSizeClass,
         sendIconSizeClass,
@@ -173,10 +175,11 @@ export function MobilePillComposer(props: MobilePillComposerProps) {
                         type="button"
                         className={cn(footerIconButtonClass, 'justify-end')}
                         onClick={onPrimaryAction}
+                        disabled={canAbort && !followUpReady}
                         title={sendLabel}
                         aria-label={sendLabel}
                     >
-                        <span className="oc-action-disc size-7">
+                        <span className="oc-action-disc size-7" data-idle={canAbort && !followUpReady ? '' : undefined}>
                             <Icon name="arrow-up" className={cn(sendIconSizeClass)} />
                         </span>
                     </button>

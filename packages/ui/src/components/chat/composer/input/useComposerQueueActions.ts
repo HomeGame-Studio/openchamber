@@ -128,12 +128,16 @@ export function useComposerQueueActions({
             return;
         }
         const { providerId, modelId, variant } = resolvedTeamModel.model;
+        if (!providerId || !modelId) {
+            toast.error(t('chat.chatInput.toast.noModelSelected'));
+            return;
+        }
         const queueRuntimeKey = getRuntimeKey();
         const isQueueRuntime = captureRuntimeInstance();
         const queueTarget = messageQueueTarget;
         const queueSessionId = currentSessionId;
         const keepSessionAgent = !(currentAgentName && useSelectionStore.getState().getSessionAgentPick(queueSessionId) === currentAgentName);
-        const keepSessionModel = !resolvedTeamModel.modelChosen && keepSessionAgent && !(providerId && modelId && isSessionModelChosen(queueSessionId, providerId, modelId));
+        const keepSessionModel = !resolvedTeamModel.modelChosen && keepSessionAgent && !isSessionModelChosen(queueSessionId, providerId, modelId);
         const settleModelPick = useSelectionStore.getState().captureSessionModelPickSettlement(
             queueSessionId, providerId, modelId, queueRuntimeKey,
         );
@@ -163,11 +167,9 @@ export function useComposerQueueActions({
         if (!isQueueRuntime()) return;
         let attachmentsToQueue = [...composerAttachments, ...mentionAttachments];
         try {
-            if (providerId && modelId) {
-                attachmentsToQueue = await attachedFilesForModel(
-                    { providerID: providerId, modelID: modelId }, attachmentsToQueue, queueTarget.directory, isQueueRuntime,
-                );
-            }
+            attachmentsToQueue = await attachedFilesForModel(
+                { providerID: providerId, modelID: modelId }, attachmentsToQueue, queueTarget.directory, isQueueRuntime,
+            );
         } catch (error) {
             if (!isQueueRuntime()) return;
             if (!(error instanceof AttachmentPathSaveError)) throw error;
@@ -232,14 +234,14 @@ export function useComposerQueueActions({
                 skills: skillNames.length > 0 ? skillNames : undefined,
                 attachments: attachmentsToQueue.length > 0 ? attachmentsToQueue : undefined,
                 context: context.length > 0 ? context : undefined,
-                sendConfig: providerId && modelId ? {
+                sendConfig: {
                     providerID: providerId,
                     modelID: modelId,
                     agent: currentAgentName ?? undefined,
                     variant: variant ?? undefined,
                     ...(keepSessionModel && { keepSessionModel: true }),
                     ...(keepSessionAgent && { keepSessionAgent: true }),
-                } : undefined,
+                },
                 goal,
             });
         } catch (error) {
