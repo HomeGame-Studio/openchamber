@@ -215,7 +215,10 @@ retrying every 500 milliseconds against a monotonic deadline. A contended caller
 acquires its own lock before rereading authoritative channel and runtime state.
 It reuses only a ready runtime whose successful open completed strictly after
 this request began and whose provision fingerprint matches. Pending repository
-switches, missing stamps and mismatches require a new Open workspace attempt.
+switches, missing stamps and mismatches require a new Open workspace attempt
+for contended callers. Uncontended joins may reuse an older completed open with
+the same fingerprint, so joining an active agent does not reinstall tools,
+rewrite network/configuration or restart services.
 
 The final ready write stamps completion time and a SHA-256 fingerprint covering
 VERCEL_GIT_COMMIT_SHA, build checksum, portal, channel ID/name/repository/context/
@@ -224,27 +227,38 @@ image configuration. Missing deployment revision disables reuse. Raw keys are
 never persisted in the stamp. A subsequent normal reopen clears the stamp before
 changing the runtime; failure cannot leave an earlier success reusable.
 
-The entire reuse validation, sandbox lookup and health probe has a five-second
-budget. It checks native readiness and the authenticated gateway boundary, never
-resumes stopped compute, reprovisions, changes configuration or unpauses the
-runtime. An aborted lookup cannot begin later work. An unhealthy or slow runtime
-returns a retryable 409. Contended callers never fall back to a full installation;
-a new uncontended open performs normal provisioning or recovery.
+Reuse validation, sandbox lookup, health probe and any lifetime extension share
+a five-second budget. They use current-session SDK methods that cannot auto-resume
+compute. Uncontended healthy joins preserve the existing 30-minute timeout
+extension after checking the channel lease; no periodic sandbox keepalive exists.
+They then refresh the completion timestamp under the same lock so overlapping
+waiters can reuse that completed join. This final storage write is awaited outside
+the probe timer before releasing ownership, and never clears the fingerprint.
+
+Only an uncontended caller may fall back to normal provisioning for an ineligible
+fingerprint, pending repository recovery, missing/stopped session or a definite
+unhealthy probe. Repository recovery retains its existing authorization and trust
+checks. Timeout, transport failure, origin mismatch, lifetime-extension failure
+or lease loss returns a retryable error without a provisioning fallback. Late
+probe completion cannot initiate another operation. Contended callers keep the
+fresh-completion requirement and never provision or extend the lifetime again.
 
 The owner retains its renewable 600-second lease. Waiters never steal or renew
 another owner's lock. A reuse caller releases only its own token, including on
 failure. Storage lock/unlock calls retain their existing transport timeouts;
 the 540-second contention budget leaves room before the portal's 580-second and
 function's 600-second limits. Launch tickets and membership checks remain per
-request in the collaboration API. Noncontended opens keep the existing workflow.
+request in the collaboration API. Initial provisioning and stopped-runtime
+recovery keep the existing workflow.
 
-### Why completed opens are reused only after contention
+### Why healthy joins reuse completed opens
 
 The channel lock also protects repository changes. A persisted ready record
-alone does not prove that an overlapping open completed or that its deployment
-and configuration match. Fresh completion plus an exact fingerprint permits a
-bounded health check without repeating a cold installation. Other operations
-and old runtime records cannot satisfy that shortcut.
+alone does not prove that the deployment and configuration match. An exact
+fingerprint and bounded health check let a later teammate join active generation
+without running setup again. A waiter additionally requires an open completed
+after its request began; other operations and unstamped records cannot satisfy
+that condition.
 
 The focused regressions run real store, lock and startup logic with infrastructure
 and time simulated, including 180/300-second cold starts and the 540-second limit:

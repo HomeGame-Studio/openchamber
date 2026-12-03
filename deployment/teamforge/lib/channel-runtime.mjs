@@ -1,7 +1,7 @@
 import { actorFor } from './collaboration-actor.mjs';
 import { repositorySession } from './repository-session.mjs';
 import { channelLease, finishRepositorySwitch } from './channel-repository.mjs';
-import { Sandbox } from '@vercel/sandbox';
+import { Sandbox, APIError } from '@vercel/sandbox';
 import { readFile } from 'node:fs/promises';
 import { configureAgentNetwork } from './agent-network.mjs';
 import { provisionArtifactTools, ARTIFACT_TOOLS_VERSION } from './artifact-tools.mjs';
@@ -64,13 +64,14 @@ function provisionFingerprint(channel, build, portal, configuration) {
   }));
 }
 
-// A waiter only reads and probes. A timed-out SDK call cannot later provision,
-// stop, unpause or change the runtime after this caller releases its lock.
-async function reuseCompletedRuntime(store, id, portal, configuration, requestedAt) {
+// Reuse never resumes, reprovisions or unpauses compute. Uncontended joins may
+// extend the current session's lifetime; their lease also permits normal recovery.
+async function reuseCompletedRuntime(store, id, portal, configuration, requestedAt, recoveryLease) {
   const controller = new AbortController();
   const { signal } = controller;
   let timer;
   const busy = () => new CollaborationError('The workspace could not be reused yet. Reopen it to retry.', 409);
+  const recoverOrRetry = () => { if (recoveryLease) return null; throw busy(); };
   try {
     return await Promise.race([
       (async () => {
@@ -83,15 +84,32 @@ async function reuseCompletedRuntime(store, id, portal, configuration, requested
         signal.throwIfAborted();
         const fingerprint = provisionFingerprint(channel, build, portal, configuration);
         if (!fingerprint || !record?.name || !record.origin || record.status !== 'ready' || record.repositorySwitch
-          || !(record.openCompletedAt > requestedAt) || record.provisionFingerprint !== fingerprint) throw busy();
+          || !(record.openCompletedAt > requestedAt) || record.provisionFingerprint !== fingerprint) return recoverOrRetry();
         const current = await Sandbox.get({ name: record.name, resume: false, signal });
         signal.throwIfAborted();
-        // Sandbox.runCommand auto-resumes stopped compute; probe only this session.
-        const health = await current.currentSession().runCommand({ cmd: 'node', args: ['--input-type=module', '-e',
-          'try { const signal=AbortSignal.timeout(3000); const [r,g]=await Promise.all([fetch("http://127.0.0.1:3000/health",{signal}),fetch("http://127.0.0.1:1024/",{signal})]); const h=await r.json(); process.exit(r.ok&&h.openchamberVersion&&h.isOpenCodeReady&&g.status===401?0:1) } catch { process.exit(1) }'], timeoutMs: 5000, signal });
+        // Sandbox methods auto-resume stopped compute; use only this session.
+        let session;
+        try { session = current.currentSession(); } catch { return recoverOrRetry(); }
+        let health;
+        try { health = await session.runCommand({ cmd: 'node', args: ['--input-type=module', '-e',
+          'try { const signal=AbortSignal.timeout(3000); const [r,g]=await Promise.all([fetch("http://127.0.0.1:3000/health",{signal}),fetch("http://127.0.0.1:1024/",{signal})]); const h=await r.json(); process.exit(r.ok&&h.openchamberVersion&&h.isOpenCodeReady&&g.status===401?0:1) } catch { process.exit(2) }'], timeoutMs: 5000, signal });
+        } catch (error) {
+          signal.throwIfAborted();
+          if (error instanceof APIError && (error.response.status === 410
+            || (error.response.status === 422 && ['sandbox_stopping', 'sandbox_snapshotting'].includes(error.json?.error?.code)))) return recoverOrRetry();
+          throw error;
+        }
         signal.throwIfAborted();
-        if (health.exitCode !== 0 || current.domain(1024) !== record.origin) throw busy();
-        return { origin: record.origin, name: current.name };
+        if (health.exitCode === 1) return recoverOrRetry();
+        if (health.exitCode !== 0) throw busy();
+        if (current.domain(1024) !== record.origin) throw busy();
+        if (recoveryLease) {
+          await recoveryLease.check();
+          signal.throwIfAborted();
+          await session.extendTimeout(30 * 60 * 1000, { signal });
+          signal.throwIfAborted();
+        }
+        return { origin: record.origin, name: current.name, record };
       })(),
       new Promise((_, reject) => { timer = setTimeout(() => { controller.abort(); reject(busy()); }, 5000); }),
     ]);
@@ -120,13 +138,24 @@ export async function openChannelRuntime(store, channel, portal, { trustApproval
   }
   if (!lock) throw new CollaborationError('Another workspace operation is still running. Please retry shortly.', 409);
   if (contended) {
-    try { return await reuseCompletedRuntime(store, channel.id, portal, configuration, requestedAt); }
+    try {
+      const { origin, name } = await reuseCompletedRuntime(store, channel.id, portal, configuration, requestedAt);
+      return { origin, name };
+    }
     finally { await store.unlock(channel.id, lock); }
   }
   const lease = channelLease(store, channel.id, lock);
   let sandbox;
   let settingUp = false;
   try {
+    const reused = await reuseCompletedRuntime(store, channel.id, portal, configuration, 0, lease);
+    await lease.check();
+    if (reused) {
+      // Publish a completed join for overlapping waiters, under the same lock.
+      // Keep this write outside the probe timer: await it before releasing ownership.
+      await store.write(`runtime:${channel.id}`, { ...reused.record, openCompletedAt: Date.now() });
+      return { origin: reused.origin, name: reused.name };
+    }
     channel = await store.channel({ owner: true }, channel.id);
     const build = JSON.parse(await readFile(new URL('../public/openchamber-build.json', import.meta.url), 'utf8'));
     if (!/^[a-f0-9]{64}$/.test(build.sha256)) throw new Error('Invalid workspace build.');

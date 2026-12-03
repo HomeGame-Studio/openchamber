@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs/promises';
+import vm from 'node:vm';
 import { syncBuiltinESMExports } from 'node:module';
 import { setImmediate } from 'node:timers/promises';
 import { Sandbox, APIError } from '@vercel/sandbox';
@@ -57,7 +58,7 @@ function fixture(t) {
     assert.equal(op, 'EVAL');
     assert.equal(args[2], 1);
     if (read(args[3]) !== args[4]) return 0;
-    if (key.includes("redis.call('EXPIRE'")) { records.get(args[3]).expires = Date.now() + 600000; return 1; }
+    if (key.includes("redis.call('EXPIRE'")) { if (state.loseLease) return 0; records.get(args[3]).expires = Date.now() + 600000; return 1; }
     assert.ok(key.includes("redis.call('DEL'"));
     return Number(records.delete(args[3]));
   };
@@ -67,32 +68,39 @@ function fixture(t) {
   const stopped = [];
   const provisions = [];
   const sdkCommands = [];
+  const extensions = [];
+  const lookups = [];
   const entered = deferred();
   const release = deferred();
   const state = { hold: false, fail: false };
   const sandbox = name => ({
     name, cwd: '/vercel/sandbox',
     domain(port) { assert.equal(port, 1024); return `https://${name}.example.test`; },
-    async extendTimeout() {},
+    async extendTimeout(duration, options) {
+      extensions.push({ name, duration, signal: options?.signal });
+      if (state.waitExtend) { entered.resolve(); await state.waitExtend; }
+    },
     async update() { provisions.push(name); },
     async writeFiles() {},
     async createUser() {},
     async stop() { stopped.push(name); },
     asUser() { return this; },
-    currentSession() { return this; },
+    currentSession() { if (state.stopped) throw new Error('No active session.'); return this; },
     async runCommand(command) {
       sdkCommands.push(command);
+      if (state.active && !command?.signal) throw new Error('Fixture active generation must not be reprovisioned');
       if (command?.signal && state.waitProbe) { entered.resolve(); await state.waitProbe; }
       if (command?.signal && state.probeFail) return { exitCode: 1 };
+      if (command?.signal && state.probeExitCode !== undefined) return { exitCode: state.probeExitCode };
       if (state.hold) { state.hold = false; entered.resolve(); await release.promise; }
       if (state.fail) throw new Error('Fixture sandbox unavailable');
       return { exitCode: 0, stdout: async () => '{}' };
     },
   });
   t.mock.method(Sandbox, 'create', async options => { created.push(options.name); return sandbox(options.name); });
-  t.mock.method(Sandbox, 'get', async options => { resumed.push(options.name); if (state.waitGet) { entered.resolve(); await state.waitGet; } return sandbox(options.name); });
+  t.mock.method(Sandbox, 'get', async options => { resumed.push(options.name); lookups.push(options); if (options.resume === true) state.stopped = false; if (state.waitGet) { entered.resolve(); await state.waitGet; } return sandbox(options.name); });
   return {
-    stores, commands, created, resumed, stopped, provisions, sdkCommands, entered, release, state,
+    stores, commands, created, resumed, stopped, provisions, sdkCommands, extensions, lookups, entered, release, state,
     async seed(channel = room, ready = false) {
       await stores[0].write(`channel:${channel.id}`, channel);
       if (ready) await stores[0].write(`runtime:${channel.id}`, {
@@ -343,7 +351,9 @@ test('a failed intervening reopen invalidates the earlier completion before chan
   f.release.resolve();
   await leader;
   f.state.fail = true;
+  process.env.VERCEL_GIT_COMMIT_SHA = 'intervening-deployment';
   await assert.rejects(first(f.stores[0], room, portal), /Fixture sandbox unavailable/);
+  process.env.VERCEL_GIT_COMMIT_SHA = 'fixture-revision';
   f.state.fail = false;
   assert.equal((await f.stores[0].read('runtime:alpha')).provisionFingerprint, undefined);
   const resumed = f.resumed.length;
@@ -395,4 +405,167 @@ for (const sessionState of ['missing', 'stopped']) test(`reuse cannot auto-resum
   assert.equal(resumeRequests, 0);
   assert.equal(f.provisions.length, 1);
   assert.equal(await f.stores[0].read('lock:alpha'), null);
+});
+
+test('an uncontended teammate joins active generation without provisioning or clearing its fingerprint', async t => {
+  const f = fixture(t);
+  await f.seed();
+  const expected = await first(f.stores[0], room, portal);
+  const previous = await f.stores[0].read('runtime:alpha');
+  await f.tick(10000);
+  f.state.active = true;
+  const commands = f.sdkCommands.length;
+  const joined = await second(f.stores[1], room, portal);
+  assert.deepEqual(joined, expected);
+  assert.equal(f.provisions.length, 1);
+  assert.equal(f.created.length, 1);
+  assert.equal(f.sdkCommands.length, commands + 1, 'only a readiness probe runs in the active VM');
+  assert.equal(f.lookups.at(-1).resume, false);
+  assert.equal(f.extensions.length, 1);
+  assert.equal(f.extensions[0].duration, 30 * 60 * 1000);
+  assert.ok(f.extensions[0].signal, 'current-session lifetime extension shares the reuse deadline');
+  const current = await f.stores[0].read('runtime:alpha');
+  assert.equal(current.provisionFingerprint, previous.provisionFingerprint);
+  assert.equal(current.credential, previous.credential);
+  assert.ok(current.openCompletedAt > previous.openCompletedAt);
+  assert.equal(f.stopped.length, 0);
+  assert.equal(await f.stores[0].read('lock:alpha'), null);
+});
+
+test('overlapping joins of an already active runtime both reuse the completed join', async t => {
+  const f = fixture(t);
+  await f.seed();
+  const expected = await first(f.stores[0], room, portal);
+  await f.tick(10000);
+  f.state.active = true;
+  f.state.waitProbe = f.release.promise;
+  const joining = first(f.stores[0], room, portal);
+  await f.entered.promise;
+  const waiting = second(f.stores[1], room, portal);
+  const outcome = Promise.allSettled([waiting]);
+  await setImmediate();
+  await f.tick(1);
+  f.release.resolve();
+  assert.deepEqual(await joining, expected);
+  await f.tick();
+  const [result] = await outcome;
+  assert.equal(result.status, 'fulfilled');
+  assert.deepEqual(result.value, expected);
+  assert.equal(f.provisions.length, 1);
+  assert.equal(f.extensions.length, 1, 'the contended join must not extend again');
+});
+
+for (const unavailable of ['stopped', 'unhealthy']) test(`an uncontended ${unavailable} runtime recovers through the normal open path`, async t => {
+  const f = fixture(t);
+  await f.seed();
+  const expected = await first(f.stores[0], room, portal);
+  const previous = await f.stores[0].read('runtime:alpha');
+  await f.tick(1);
+  if (unavailable === 'stopped') f.state.stopped = true;
+  else f.state.probeFail = true;
+  assert.deepEqual(await second(f.stores[1], room, portal), expected);
+  assert.deepEqual(f.lookups.map(options => options.resume), [false, true]);
+  assert.equal(f.created.length, 1);
+  assert.equal(f.provisions.length, 2);
+  assert.equal((await f.stores[0].read('runtime:alpha')).credential, previous.credential);
+});
+
+for (const change of ['fingerprint', 'repository-switch']) test(`uncontended ${change} changes keep the existing provisioning and recovery path`, async t => {
+  const f = fixture(t);
+  await f.seed();
+  await first(f.stores[0], room, portal);
+  const previous = await f.stores[0].read('runtime:alpha');
+  if (change === 'fingerprint') process.env.AI_GATEWAY_API_KEY = 'rotated-model-key';
+  else await f.stores[0].write('runtime:alpha', { ...previous, repositorySwitch: { id: 'pending-operation' } });
+  await second(f.stores[1], room, portal, { deferRepositoryRecovery: true });
+  assert.deepEqual(f.lookups.map(options => options.resume), [true], 'ineligible reuse never probes the sandbox');
+  assert.equal(f.provisions.length, 2);
+  const current = await f.stores[0].read('runtime:alpha');
+  if (change === 'fingerprint') assert.notEqual(current.provisionFingerprint, previous.provisionFingerprint);
+  else assert.deepEqual(current.repositorySwitch, { id: 'pending-operation' });
+});
+
+for (const step of ['probe', 'extension']) test(`an uncontended ${step} timeout never falls through to reprovision active compute`, async t => {
+  const f = fixture(t);
+  await f.seed();
+  await first(f.stores[0], room, portal);
+  const previous = await f.stores[0].read('runtime:alpha');
+  await f.tick(1);
+  f.state.active = true;
+  if (step === 'probe') f.state.waitProbe = f.release.promise;
+  else f.state.waitExtend = f.release.promise;
+  const opening = second(f.stores[1], room, portal);
+  const outcome = Promise.allSettled([opening]);
+  await f.entered.promise;
+  await f.tick(5000);
+  const [result] = await outcome;
+  assert.equal(result.status, 'rejected');
+  assert.equal(result.reason.status, 409);
+  const commands = f.sdkCommands.length;
+  f.release.resolve();
+  await setImmediate();
+  assert.equal(f.sdkCommands.length, commands);
+  assert.equal(f.provisions.length, 1);
+  assert.deepEqual(await f.stores[0].read('runtime:alpha'), previous);
+  assert.equal(await f.stores[0].read('lock:alpha'), null);
+});
+
+test('a lost channel lease prevents active-join extension and completion writes', async t => {
+  const f = fixture(t);
+  await f.seed();
+  await first(f.stores[0], room, portal);
+  const previous = await f.stores[0].read('runtime:alpha');
+  await f.tick(1);
+  f.state.loseLease = true;
+  await assert.rejects(second(f.stores[1], room, portal), { status: 409 });
+  assert.equal(f.extensions.length, 0);
+  assert.equal(f.provisions.length, 1);
+  assert.deepEqual(await f.stores[0].read('runtime:alpha'), previous);
+});
+
+for (const name of ['TimeoutError', 'TypeError']) test(`an HTTP probe ${name} preserves active compute and its fingerprint`, async t => {
+  const f = fixture(t);
+  await f.seed();
+  await first(f.stores[0], room, portal);
+  const previous = await f.stores[0].read('runtime:alpha');
+  f.state.active = true;
+  f.state.probeExitCode = 2;
+  await assert.rejects(second(f.stores[1], room, portal), { status: 409 });
+  const probe = f.sdkCommands.at(-1).args.at(-1);
+  let exitCode;
+  await vm.runInNewContext(`(async () => { ${probe} })()`, {
+    AbortSignal,
+    fetch: async () => { const error = new Error('Fixture network failure'); error.name = name; throw error; },
+    process: { exit(code) { exitCode = code; } },
+  });
+  assert.equal(exitCode, 2, 'the real embedded probe distinguishes transport errors from unhealthy responses');
+  assert.equal(f.provisions.length, 1);
+  assert.equal(f.extensions.length, 0);
+  assert.deepEqual(await f.stores[0].read('runtime:alpha'), previous);
+  assert.equal(await f.stores[0].read('lock:alpha'), null);
+});
+
+test('a stopped SDK session recovers only through an explicit normal-open resume', async t => {
+  const f = fixture(t);
+  await f.seed();
+  const expected = await first(f.stores[0], room, portal);
+  let automaticResumes = 0;
+  const current = new Sandbox({
+    sandbox: { name: expected.name }, routes: [], session: { id: 'fixture-session', status: 'stopped' },
+    client: {
+      async runCommand() { throw new APIError(new Response(null, { status: 410 })); },
+      async getSandbox() { automaticResumes++; throw new Error('Unexpected automatic resume'); },
+    },
+  });
+  const originalGet = Sandbox.get;
+  const modes = [];
+  t.mock.method(Sandbox, 'get', async options => {
+    modes.push(options.resume);
+    return options.resume === false ? current : originalGet(options);
+  });
+  assert.deepEqual(await second(f.stores[1], room, portal), expected);
+  assert.deepEqual(modes, [false, true]);
+  assert.equal(automaticResumes, 0);
+  assert.equal(f.provisions.length, 2);
+  assert.equal(f.created.length, 1);
 });
