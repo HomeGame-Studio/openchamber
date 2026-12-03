@@ -26,12 +26,8 @@ if (!vm.SourceTextModule) {
       return Response.json({ channel: { id: data.channel, name: 'first', repo: data.repo, context: data.context } });
     } });
     const page = new vm.SourceTextModule(await readFile(new URL('../../../../../deployment/teamforge/public/collaborate.js', import.meta.url), 'utf8'), { context });
-    const github = new vm.SourceTextModule(await readFile(new URL('../../../../../deployment/teamforge/public/collaborate-github.js', import.meta.url), 'utf8'), { context });
-    const skills = new vm.SourceTextModule(await readFile(new URL('../../../../../deployment/teamforge/public/collaborate-skills.js', import.meta.url), 'utf8'), { context });
-    const members = new vm.SourceTextModule(await readFile(new URL('../../../../../deployment/teamforge/public/collaborate-members.js', import.meta.url), 'utf8'), { context });
-    const chats = new vm.SourceTextModule(await readFile(new URL('../../../../../deployment/teamforge/public/collaborate-chats.js', import.meta.url), 'utf8'), { context });
-    const grants = new vm.SourceTextModule(await readFile(new URL('../../../../../deployment/teamforge/public/collaborate-grants.js', import.meta.url), 'utf8'), { context });
-    await page.link(specifier => specifier === './collaborate-grants.js' ? grants : specifier === './collaborate-github.js' ? github : specifier === './collaborate-members.js' ? members : specifier === './collaborate-chats.js' ? chats : skills); await page.evaluate();
+    await page.link(async specifier => new vm.SourceTextModule(await readFile(new URL('../../../../../deployment/teamforge/public/' + specifier, import.meta.url), 'utf8'), { context }));
+    await page.evaluate();
     const state = page.namespace.state;
     state.actor = { id: 'admin', owner: false, admin: true }; state.clerk = { session: { getToken: async () => 'test-session' } };
     state.channels = [{ id: 'one', name: 'first', repo: 'HomeGame-Studio/shared', context: 'Existing context' }, { id: 'two', name: 'second', repo: 'HomeGame-Studio/shared' }];

@@ -1,3 +1,4 @@
+import { mountPortalAuth } from './collaborate-auth.js';
 import { pendingChannelGrants } from './collaborate-grants.js';
 import { removeChannelDialog, chatsDialog } from './collaborate-chats.js';
 import { channelMembersDialog } from './collaborate-members.js';
@@ -183,7 +184,7 @@ async function boot() {
     await new Promise((resolve, reject) => { const script = document.createElement('script'); script.src = `https://${domain}/npm/@clerk/ui@1/dist/ui.browser.js`; script.crossOrigin = 'anonymous'; script.onload = resolve; script.onerror = () => reject(new Error('Sign-in failed to load. Refresh to retry.')); document.head.append(script); });
     const { Clerk } = await import('https://esm.sh/@clerk/clerk-js@6?bundle'); state.clerk = new Clerk(config.clerkPublishableKey);
     await state.clerk.load({ ui: { ClerkUI: window.__internal_ClerkUICtor } });
-    if (!state.clerk.isSignedIn) { $('#sign-in').textContent = ''; state.clerk.mountSignIn($('#sign-in'), { routing: 'hash', forceRedirectUrl: location.href.split('#')[0] }); return; }
+    if (mountPortalAuth(state.clerk, $('#sign-in'))) return;
     const result = await api('bootstrap', {}, 'GET'); state.actor = result.actor; state.channels = result.channels; state.removedChannels = result.removedChannels || []; state.pendingGrants = result.pendingGrants || [];
     const invite = new URL(location.href).searchParams.get('invite');
     if (invite) { const accepted = await api('accept', { token: invite }); const destination = accepted.channel.removedAt ? state.removedChannels : state.channels; if (!destination.some(row => row.id === accepted.channel.id)) destination.push(accepted.channel); history.replaceState({}, '', '/collaborate.html'); }
