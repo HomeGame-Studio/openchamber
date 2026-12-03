@@ -238,7 +238,13 @@ export function createChannelGateway(config, { fetchImpl = fetch, upstreamPort =
         const outgoing = { ...response.headers, 'cache-control': 'no-store', 'referrer-policy': 'no-referrer' };
         delete outgoing['set-cookie']; delete outgoing['x-frame-options'];
         for (const name of Object.keys(outgoing)) if (name.startsWith('access-control-')) delete outgoing[name];
-        outgoing['content-security-policy'] = `frame-ancestors ${portal}`;
+        // The cloud portal and workspace can embed this response. Keep all other
+        // upstream policies, especially the opaque-origin sandbox on HTML previews.
+        const policies = [outgoing['content-security-policy'] || ''].flat()
+          .flatMap(policy => policy.split(','))
+          .map(policy => policy.split(';').filter(directive => !/^\s*frame-ancestors(?:\s|$)/i.test(directive)).join(';').trim())
+          .filter(Boolean);
+        outgoing['content-security-policy'] = [...policies, `frame-ancestors 'self' ${portal}`];
         res.writeHead(response.statusCode, outgoing); response.pipe(res);
       });
       upstream.once('error', upstreamFailed);

@@ -128,6 +128,27 @@ async function workspaceGateway(t, upstreamHandler, portalFetch) {
   };
 }
 
+test('preview embedding retains upstream sandbox restrictions and allows the workspace parent', async t => {
+  const { url, headers } = await workspaceGateway(t, (_req, res) => {
+    res.writeHead(200, {
+      'content-type': 'text/html',
+      'content-security-policy': ["sandbox allow-scripts; frame-ancestors 'none'", "default-src 'none'; img-src data:"],
+      'x-frame-options': 'DENY',
+    });
+    res.end('<h1>Shared dashboard</h1>');
+  });
+  const response = await fetch(url + '/api/fs/preview/test/page.html', { headers });
+  assert.equal(response.status, 200);
+  assert.equal(await response.text(), '<h1>Shared dashboard</h1>');
+  const policy = response.headers.get('content-security-policy');
+  assert.match(policy, /sandbox allow-scripts/);
+  assert.match(policy, /default-src 'none'; img-src data:/);
+  assert.match(policy, /frame-ancestors 'self' https:\/\/teamforge.example/);
+  assert.equal(policy.match(/frame-ancestors/g)?.length, 1);
+  assert.equal(response.headers.get('x-frame-options'), null);
+  assert.equal((await fetch(url + '/api/fs/preview/test/page.html')).status, 401);
+});
+
 test('queued context cannot supply another teammate author', async t => {
   let forwarded;
   const { url, headers } = await workspaceGateway(t, async (req, res) => {

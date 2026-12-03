@@ -138,6 +138,12 @@ or a new public listener.
 
 ## Gateway maintenance and disconnected requests
 
+The gateway permits framing by the channel's own origin and the portal. It
+replaces only upstream `frame-ancestors` directives, preserving all other CSP
+policies, including the opaque-origin sandbox on generated HTML previews.
+Preview requests still require channel authorization; embedding never grants
+access to another channel or removes the native preview grant boundary.
+
 The channel gateway owns admission and draining of proxied HTTP writes. Root
 maintenance pauses new writes and returns 409 while admitted writes remain.
 The runtime also checks OpenChamber's active sessions before replacing its
