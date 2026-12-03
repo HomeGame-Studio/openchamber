@@ -1,3 +1,4 @@
+import { teamMessageSide } from '@/lib/teamforge/message';
 import { Checkbox } from '@/components/ui/checkbox';
 import { z } from 'zod';
 import { observeRoundedBox } from '@/hooks/useRoundedBox';
@@ -132,7 +133,8 @@ export function createNativeUserMessage(initial: UserMessageInput, initialContex
 
     const syncWaiting = () => {
         const name = z.string().safeParse(info?.metadata?.teamforgeAuthor).data;
-        author.hidden = !name;
+        if (name && !author.parentElement) bubble.prepend(author);
+        else if (!name) author.remove();
         syncText(author, name ?? '');
         const show = waiting && shown;
         syncClass(bubble, `px-5 py-3 shadow-none border ${show ? 'relative border-transparent' : 'border-primary/5'}`);
@@ -269,6 +271,14 @@ export function createNativeUserMessage(initial: UserMessageInput, initialContex
         animateShell(Boolean(input.animateUserOnMount));
         const { isMobile } = next.device;
         const surface = next.user?.surface ?? 'default';
+        const teamSide = teamMessageSide(message.info, next.user?.teamforgeViewerId);
+        const teammate = teamSide === 'teammate';
+        syncAttribute(element, 'data-teamforge-message', teamSide);
+        bubble.style.backgroundColor = teammate
+            ? 'color-mix(in srgb, var(--syntax-keyword) 12%, var(--surface-background))'
+            : 'var(--chat-user-message-bg)';
+        bubble.style.borderEndStartRadius = teamSide ? (teammate ? 'var(--radius-sm)' : 'var(--radius-xl)') : '';
+        bubble.style.borderEndEndRadius = teamSide ? (teammate ? 'var(--radius-xl)' : 'var(--radius-sm)') : '';
         const sliceName = slice?.from ? `${slice.from.partId}:${slice.from.offset}` : undefined;
         syncAttribute(element, 'id', sliceName ? undefined : `message-${id}`);
         syncAttribute(element, 'data-message-id', id);
@@ -276,7 +286,7 @@ export function createNativeUserMessage(initial: UserMessageInput, initialContex
         syncAttribute(element, 'data-message-continues', slice?.to ? '' : undefined);
         syncAttribute(element, 'data-message-row', slice ? `${slice.index}/${slice.count}` : undefined);
         syncClass(element, `group w-full ${isMobile ? 'pt-2' : 'pt-4'} pb-0`);
-        syncClass(shell, `relative flex flex-col items-end${isMobile ? '' : ' group/user-shell in-data-[turn-sticky-header]:pb-3'}`);
+        syncClass(shell, `relative flex flex-col ${teammate ? 'items-start' : 'items-end'}${isMobile ? '' : ' group/user-shell in-data-[turn-sticky-header]:pb-3'}`);
         syncClass(width, `max-w-[85%]${surface === 'peek' ? ' pb-3' : ''}`);
 
         const selectable = text.length > 0 && (next.user ? next.user.sessionId : next.sessionId) === sessionID

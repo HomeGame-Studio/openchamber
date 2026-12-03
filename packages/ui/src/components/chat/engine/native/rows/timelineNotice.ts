@@ -1,4 +1,4 @@
-import { teamMessage } from '@/lib/teamforge/message';
+import { teamMessage, teamMessageSide } from '@/lib/teamforge/message';
 import type { IconName } from '@/components/icon/icons';
 import { buttonVariants } from '@/components/ui/button-variants';
 import { readShellCompletion } from '@/lib/opencode/background-shell';
@@ -140,7 +140,14 @@ export class TimelineNoticeView {
             });
             this.drawGroup(details, true, info.id);
         } else if (data?.kind === 'teammate') {
-            this.group ??= el('div', 'py-3');
+            this.group ??= el('div');
+            const side = teamMessageSide(info, context.user?.teamforgeViewerId);
+            syncAttribute(this.group, 'data-teamforge-message', side);
+            syncClass(this.group, 'max-w-[85%] px-5 py-3');
+            this.group.style.marginInlineStart = side === 'self' ? 'auto' : '0';
+            this.group.style.backgroundColor = side === 'self' ? 'var(--chat-user-message-bg)'
+                : 'color-mix(in srgb, var(--syntax-keyword) 12%, var(--surface-background))';
+            this.group.style.borderRadius = 'var(--radius-xl)';
             const author = el('div', 'typography-meta font-medium text-muted-foreground mb-1');
             const text = el('div', 'whitespace-pre-wrap break-words text-foreground');
             author.textContent = data.author; text.textContent = data.text;

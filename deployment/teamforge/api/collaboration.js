@@ -63,7 +63,7 @@ export default async function handler(req, res) {
       const channel = await store.channel(actor, id);
       if (action === 'manage-chats') { await store.requireAdmin(actor); return res.status(200).json({ ok: true }); }
       if (action === 'runtime-skills') return res.status(200).json({ skills: await store.skills(actor, id) });
-      if (action === 'workspace') return res.status(200).json({ channel: { ...channel, directory: record.directory || '/vercel/sandbox' }, channels: await store.list(actor), actor: { name: actor.name, owner: actor.owner } });
+      if (action === 'workspace') return res.status(200).json({ channel: { ...channel, directory: record.directory || '/vercel/sandbox' }, channels: await store.list(actor), actor: { id: actor.id, name: actor.name, owner: actor.owner } });
       return res.status(200).json({ ok: true, author: actor.name, subject: actor.id });
     }
     const auth = await requireAuth(req);

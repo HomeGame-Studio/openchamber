@@ -5,7 +5,7 @@ import { getRuntimeKey } from '@/lib/runtime-switch';
 
 const channel = z.object({ id: z.string(), name: z.string(), repo: z.string(), directory: z.string().optional() });
 const workspace = z.object({
-    channel, channels: z.array(channel), actor: z.object({ name: z.string(), owner: z.boolean() }),
+    channel, channels: z.array(channel), actor: z.object({ id: z.string().optional(), name: z.string(), owner: z.boolean() }),
     portal: z.string().url().refine(value => new URL(value).protocol === 'https:'),
     sessionId: z.string().regex(/^ses_[A-Za-z0-9]+$/).nullable(), notice: z.string().optional(),
 });

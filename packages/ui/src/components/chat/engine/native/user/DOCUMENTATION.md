@@ -47,3 +47,9 @@ page and rich context previews keep their own renderers.
 Teamforge human user messages (`metadata.teamforgeHuman`) render immediately with
 the native attachment UI even while pending in the OpenCode inbox. They do not
 show the "waiting for agent" indicator; live agent activity remains authoritative.
+
+Teamforge rows compare the gateway-stamped author subject with the authenticated
+viewer ID. Own messages align to the inline end with the existing warm tint;
+teammate messages align to the inline start with a syntax-identity tint. Names
+are labels, never identity keys. Missing viewer/author IDs never imply ownership.
+Stock messages without Teamforge authors keep their existing presentation.

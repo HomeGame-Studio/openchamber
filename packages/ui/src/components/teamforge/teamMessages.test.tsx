@@ -5,6 +5,7 @@ import { installDom } from '../chat/engine/native/testing/dom';
 
 const dom = installDom();
 const { ParityHarness } = await import('../chat/engine/native/testing/parity');
+const { useTeamforge } = await import('@/lib/teamforge/context');
 const { RowView } = await import('../chat/engine/native/rows/rowView');
 const { projectInboxMessage } = await import('@/lib/opencode/projection');
 const { holdPendingSynthetic } = await import('../chat/lib/holdPendingSynthetic');
@@ -39,13 +40,23 @@ for (const type of ['synthetic', 'user'] as const) test(`an undelivered ${type} 
     const harness = new ParityHarness('ses_team');
     let view: InstanceType<typeof RowView> | undefined;
     try {
+        useTeamforge.setState({ data: { channel: { id: 'channel', name: 'team', repo: '' }, channels: [],
+            actor: { id: 'alice', name: 'Alice', owner: false }, portal: 'https://example.com', sessionId: 'ses_team' } });
         const context = await harness.render();
         await harness.commit(() => { view = new RowView(harness.native, rows[0], env, context); });
+        expect(harness.native.querySelector('[data-teamforge-message="self"]')).not.toBeNull();
+        await harness.commit(() => useTeamforge.setState(state => ({ data: state.data && {
+            ...state.data, actor: { id: 'casey', name: 'Alice', owner: false },
+        } })));
+        const teammateContext = await harness.render();
+        await harness.commit(() => view!.update(rows[0], env, teammateContext));
+        expect(harness.native.querySelector('[data-teamforge-message="teammate"]')).not.toBeNull();
+        if (type === 'user') expect(harness.native.querySelector('[data-user-message-bubble]')?.parentElement?.parentElement?.classList.contains('items-start')).toBe(true);
         expect(harness.native.textContent).toContain('Alice');
         expect(harness.native.textContent).toContain('Hello teammates');
         expect(/thinking|working|waiting for agent/i.test(harness.native.textContent ?? '')).toBe(false);
         expect(harness.native.querySelector('[data-user-message-waiting]')).toBeNull();
     } finally {
-        view?.dispose(); await harness.dispose();
+        view?.dispose(); await harness.dispose(); useTeamforge.setState({ data: null });
     }
 });

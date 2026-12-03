@@ -1,4 +1,5 @@
 import React from 'react';
+import { useTeamforge } from '@/lib/teamforge/context';
 import { useOpenCommentSource } from '@/components/comments/useOpenCommentSource';
 import { useOptionalThemeSystem } from '@/contexts/useThemeSystem';
 import { useGuestActions } from '@/hooks/useGuestSurfaces';
@@ -35,6 +36,7 @@ const watchPin = (sessionId: string, id: string, publish: () => void) => {
 
 export function useNativeUserEnvironment(directory: string | undefined) {
     const surface = useChatSurfaceMode();
+    const teamforgeViewerId = useTeamforge(state => state.data?.actor.id);
     const { sessionId } = useChatSessionSelection();
     const selecting = useMessageSelecting(sessionId);
     const selectedKeys = useMessageSelectionKeys(sessionId);
@@ -63,10 +65,10 @@ export function useNativeUserEnvironment(directory: string | undefined) {
         return stop;
     }, [childStores]);
     return React.useMemo(() => ({
-        surface, sessionId, selecting, selectedKeys, skillPaths, urls, descriptorOf, trackerUrls, openAttachment,
+        teamforgeViewerId, surface, sessionId, selecting, selectedKeys, skillPaths, urls, descriptorOf, trackerUrls, openAttachment,
         commentSource, quoteHighlights, theme, themeVariant, guestLinks, guestActions, focusInput, watchOriginTitle, isPinned, watchPin,
     }), [
-        surface, sessionId, selecting, selectedKeys, skillPaths, urls, descriptorOf, trackerUrls, openAttachment,
+        teamforgeViewerId, surface, sessionId, selecting, selectedKeys, skillPaths, urls, descriptorOf, trackerUrls, openAttachment,
         commentSource, quoteHighlights, theme, themeVariant, guestLinks, guestActions, focusInput, watchOriginTitle,
     ]);
 }
