@@ -1,1 +1,1 @@
-export { default } from '../deployment/teamforge/api/channel-access.js';
+export { default } from '../deployment/teamforge/lib/original-retired.mjs';

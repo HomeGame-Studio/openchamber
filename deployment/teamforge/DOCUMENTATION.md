@@ -20,9 +20,10 @@ messages together in OpenCode, not in the portal's compatibility message table.
   parameterized and database connections verify TLS certificates. No database
   endpoint or credential is returned to browsers or installed in agent sandboxes.
 - Access is enforced by the portal on every workspace authorization request.
-  Owners can manage all channels; other users need an explicit membership. A
-  verified email alone does not grant access. Invitation email, expiration and
-  single use are checked in one transaction with membership creation.
+  Owners can manage all channels; other users need an explicit membership. Approved,
+  verified Clerk users receive only the system welcome membership automatically.
+  A verified email alone never grants private-channel access. Invitation email,
+  expiration and single use are checked in one transaction with membership creation.
 - Runtime credentials remain encrypted with the existing connection secret.
   Migration preserves ciphertext, channel IDs, sandbox names and session tokens.
 - A channel lock serializes membership revocation and message mutation. A
@@ -166,6 +167,18 @@ the runtime credential. Real HTTP tests exercise authorization and model-change
 disconnects, disconnects before and during upstream responses, truncated
 responses, and maintenance admission while a write is pending.
 
+## Composer model resolution
+
+The shared composer resolves its selected model before native prompt submission
+and sets `metadata.teamforgeModelResolved: true`. The native client applies the
+selection through the session model endpoint before sending that prompt. The
+gateway leaves its text and model selection alone, including any remaining
+leading tag. Queued items with nonempty `sendConfig.providerID` and `modelID`
+receive the same treatment and retain their original editable `content`.
+Legacy requests without an explicit selection still use gateway alias resolution.
+This marker governs parsing only; membership and author verification still apply
+to every request.
+
 ## Downloadable artifacts and AI images
 
 Channel startup provisions a versioned, root-owned Python environment under
@@ -194,3 +207,125 @@ disabled image tool and any model selection. Only the two image settings are
 updated through OpenChamber's settings API. Native image results render in chat
 and use its existing generated-image download handling; Pillow supports requested
 format conversions after generation completes.
+
+## Concurrent workspace launches
+
+Open workspace waits up to 540 seconds for the channel's shared Redis lock,
+retrying every 500 milliseconds against a monotonic deadline. A contended caller
+acquires its own lock before rereading authoritative channel and runtime state.
+It reuses only a ready runtime whose successful open completed strictly after
+this request began and whose provision fingerprint matches. Pending repository
+switches, missing stamps and mismatches require a new Open workspace attempt.
+
+The final ready write stamps completion time and a SHA-256 fingerprint covering
+VERCEL_GIT_COMMIT_SHA, build checksum, portal, channel ID/name/repository/context/
+GitHub binding, hashed model and connection keys, artifact-tools version and
+image configuration. Missing deployment revision disables reuse. Raw keys are
+never persisted in the stamp. A subsequent normal reopen clears the stamp before
+changing the runtime; failure cannot leave an earlier success reusable.
+
+The entire reuse validation, sandbox lookup and health probe has a five-second
+budget. It checks native readiness and the authenticated gateway boundary, never
+resumes stopped compute, reprovisions, changes configuration or unpauses the
+runtime. An aborted lookup cannot begin later work. An unhealthy or slow runtime
+returns a retryable 409. Contended callers never fall back to a full installation;
+a new uncontended open performs normal provisioning or recovery.
+
+The owner retains its renewable 600-second lease. Waiters never steal or renew
+another owner's lock. A reuse caller releases only its own token, including on
+failure. Storage lock/unlock calls retain their existing transport timeouts;
+the 540-second contention budget leaves room before the portal's 580-second and
+function's 600-second limits. Launch tickets and membership checks remain per
+request in the collaboration API. Noncontended opens keep the existing workflow.
+
+### Why completed opens are reused only after contention
+
+The channel lock also protects repository changes. A persisted ready record
+alone does not prove that an overlapping open completed or that its deployment
+and configuration match. Fresh completion plus an exact fingerprint permits a
+bounded health check without repeating a cold installation. Other operations
+and old runtime records cannot satisfy that shortcut.
+
+The focused regressions run real store, lock and startup logic with infrastructure
+and time simulated, including 180/300-second cold starts and the 540-second limit:
+
+```sh
+node --test deployment/teamforge/test/channel-runtime-concurrency.test.mjs
+```
+
+## Welcome onboarding and pending private grants
+
+The portal requires a restricted, invite-only Clerk application with email-code
+sign-in enabled. Account approval belongs to Clerk; creating a channel grant
+neither creates an account nor admits an unapproved user. The identity boundary
+verifies the current account and maps it to the stable Teamforge actor ID before
+any store call. Bootstrap inserts that member and the welcome membership only;
+existing private memberships and roles are preserved.
+
+`tf_channels.system_kind = 'welcome'` is the dedicated marker. A unique index
+allows one marked channel; a trigger makes the marker immutable and refuses its
+removal, deletion or repository binding. No existing channel is adopted by name.
+Creation is serialized and uses `welcome` when free, otherwise a unique
+`welcome-<uuid>` name. The store refuses welcome revocation and grant creation;
+the repository API refuses it before any runtime operation. An ordinary channel
+named `welcome` retains its existing membership boundary.
+
+An admin with channel access creates an email-bound grant valid for 24 hours.
+The portal's welcome page lists only grants matching the current verified primary
+email and exposes only the invited channel's ID/name and expiration. Starting
+verification produces a random challenge stored only as a hash, bound to that
+grant, stable actor ID and current Clerk session. It expires after at most 5 minutes.
+Resending replaces that session's challenge; replacing a grant invalidates all
+its challenges. Revocation cancels pending grants for the known member email.
+Removed channels cannot issue or accept grants.
+
+The browser uses Clerk's `session.startVerification({level:'first_factor'})`,
+`prepareFirstFactorVerification({strategy:'email_code',emailAddressId:primary})`,
+and `attemptFirstFactorVerification({strategy:'email_code',code})`. It requires
+completion and refreshes the signed session token before acceptance. The server
+passes `auth.factorVerificationAge?.[0]` to `actor.firstFactorAge` and rejects
+missing, malformed, negative or greater-than-5-minute ages. Client claims never
+satisfy this check. The email, session, challenge, grant expiry and active channel
+are rechecked under locks; membership insertion and grant/challenge consumption
+commit together. A failed write rolls back all of them.
+
+Clerk `fva` proves recent first-factor verification, including a recent sign-in.
+It does not attest the factor strategy or tie a particular code to an invitation.
+The application challenge supplies actor/session/grant binding and single use;
+it is not an assertion that Clerk cryptographically bound that code to this grant.
+Per-reverification action proof would additionally require a signed Clerk
+`reverification_id` claim and server correlation, which this contract does not use.
+See [Clerk's reverification guide](https://clerk.com/docs/guides/secure/reverification).
+
+New invitations produce no links and send no sign-up email. Existing old invitation
+tokens remain accepted by the compatibility action until expiry. No direct mail
+provider is configured in this deployment's code; Clerk delivers the requested
+codes without new credentials or dependencies. Browser errors keep retry enabled,
+and a completed verification can retry a transient acceptance failure within the
+challenge lifetime. Reload the portal after an ambiguous network failure to
+reconcile memberships if acceptance committed before its response was lost.
+
+Apply the additive `lib/collaboration-schema.sql` before deploying these routes.
+Redis-only installations refuse onboarding with 503. No existing records need to
+be converted or renamed. Focused PostgreSQL tests cover old contracts, name
+collisions, immutable welcome protection, identity/session mismatch, expiry,
+replacement, concurrent consumption and rollback. Portal tests cover code delivery,
+incorrect/incomplete verification, fresh token retrieval, retries and session changes.
+These features run in the Teamforge web and mobile web portal; stock Electron,
+VS Code and Capacitor flows are unchanged.
+
+## Original Teamforge retirement
+
+The root and the former index entry open collaboration. The Original Teamforge
+link is removed. Public config returns only the Clerk publishable key; legacy
+channel names, storage mode and model lists are no longer exposed there.
+
+Both root Vercel wrappers and deployment exports for `/api/chat`, `/api/messages`,
+`/api/channel-access`, `/api/repo`, `/api/run` and `/api/attachment` return 410 for
+all methods, before reading request data, authenticating or accessing storage.
+The local server uses the same retired handler. These endpoints were consumed
+only by the original `app.js`; native workspace APIs run behind the separate
+channel gateway and remain available. Collaboration, GitHub, config, health and
+maintenance routines retain their own paths. No legacy stored messages, runs,
+attachments, bindings or encrypted connections are deleted. Original UI/API
+access to those records is unavailable.

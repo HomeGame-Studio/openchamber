@@ -1,1 +1,1 @@
-export { default } from '../deployment/teamforge/api/attachment.js';
+export { default } from '../deployment/teamforge/lib/original-retired.mjs';

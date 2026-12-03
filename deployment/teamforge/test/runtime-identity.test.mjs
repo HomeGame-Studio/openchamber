@@ -7,11 +7,11 @@ import { digest } from '../lib/collaboration-types.mjs';
 const first = (await import('../lib/runtime-identity.mjs?worker=first')).cachedRuntimeActor;
 const second = (await import('../lib/runtime-identity.mjs?worker=second')).cachedRuntimeActor;
 const identity = { id: 'user_fixture', sessionId: 'sess_fixture' };
-const cacheKey = value => 'teamforge:v2:identity:' + digest(value.id + ':' + value.sessionId);
+const cacheKey = value => 'teamforge:v2:identity:' + digest((process.env.CLERK_PUBLISHABLE_KEY || '') + ':' + value.id + ':' + value.sessionId);
 
 function fixture(t) {
   const environment = { NODE_ENV: 'test', CLERK_SECRET_KEY: 'sk_test_disposable_fixture', CLERK_API_URL: 'https://api.clerk.com',
-    TEAMFORGE_OWNER_USER_ID: '', TEAMFORGE_OWNER_EMAIL: '' };
+    TEAMFORGE_OWNER_USER_ID: '', TEAMFORGE_OWNER_EMAIL: '', CLERK_PUBLISHABLE_KEY: '' };
   const saved = Object.fromEntries(Object.keys(environment).map(key => [key, process.env[key]]));
   Object.assign(process.env, environment);
   t.after(() => { for (const [key, value] of Object.entries(saved)) {
@@ -87,6 +87,15 @@ test('a different source session cannot reuse the same user positive cache', asy
   assert.equal(f.clerkReads.at(-1), '/v1/sessions/sess_other');
   assert.equal((await second(identity, f.options)).sessionId, 'sess_fixture');
   assert.equal(f.clerkReads.length, 4);
+});
+
+test('changing Clerk instances invalidates a still-fresh runtime identity cache', async t => {
+  const f = fixture(t);
+  await first(identity, f.options);
+  process.env.CLERK_PUBLISHABLE_KEY = 'pk_test_new_instance';
+  f.state.banned = true;
+  await assert.rejects(second(identity, f.options), { status: 403 });
+  assert.equal(f.clerkReads.at(-1), '/v1/users/user_fixture');
 });
 
 test('cached records with a mismatched subject or session are verified again', async t => {

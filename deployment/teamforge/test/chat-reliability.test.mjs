@@ -1,9 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { EventEmitter } from 'node:events';
 import { conversationMessages } from '../lib/prompt.mjs';
 import { repositoryContext } from '../lib/repo-context.mjs';
-import handler from '../api/chat.js';
 import { isUiRequest } from '../lib/artifact.mjs';
 
 test('questions about homegame-design-system are not UI-generation requests', () => {
@@ -42,36 +40,4 @@ test('repository overview fetches bounded real content and never exposes authent
     assert.match(messages[1].content, /untrusted source data/);
     await assert.rejects(repositoryContext({ repo: 'Other-Org/private' }), /outside the allowed/);
   } finally { globalThis.fetch = original; }
-});
-
-test('gateway failures persist a retryable assistant error and terminate the stream', async () => {
-  const original = globalThis.fetch;
-  const saved = { ...process.env };
-  const writes = [];
-  delete process.env.VERCEL; delete process.env.CLERK_SECRET_KEY; delete process.env.CLERK_PUBLISHABLE_KEY; delete process.env.NODE_ENV;
-  process.env.AI_GATEWAY_API_KEY = 'test-only';
-  process.env.KV_REST_API_URL = 'https://store.test'; process.env.KV_REST_API_TOKEN = 'test-only';
-  globalThis.fetch = async (url, options) => {
-    if (String(url).startsWith('https://store.test')) {
-      const command = JSON.parse(options.body);
-      if (command[0] === 'RPUSH') writes.push(JSON.parse(command[2]));
-      return Response.json({ result: command[0] === 'LRANGE' ? [] : null });
-    }
-    return new Response('temporarily unavailable', { status: 503 });
-  };
-  const res = new EventEmitter();
-  let output = '';
-  res.setHeader = () => {}; res.flushHeaders = () => { res.headersSent = true; };
-  res.write = chunk => { output += chunk; }; res.end = () => { res.writableEnded = true; };
-  res.status = () => res; res.json = value => { output = JSON.stringify(value); };
-  try {
-    await handler({ method: 'POST', headers: { accept: 'application/x-ndjson' }, body: { channel: 'general', content: 'hello' } }, res);
-    assert.equal(writes.length, 2);
-    assert.match(writes[1].failed, /503/);
-    assert.equal(writes[1].requestContent, 'hello');
-    assert.ok(res.writableEnded);
-    const events = output.trim().split('\n').map(JSON.parse);
-    assert.equal(events.at(-1).type, 'error');
-    assert.equal(events.at(-1).message.id, writes[1].id);
-  } finally { globalThis.fetch = original; for (const key of Object.keys(process.env)) if (!(key in saved)) delete process.env[key]; Object.assign(process.env, saved); }
 });

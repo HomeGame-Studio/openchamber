@@ -24,7 +24,7 @@ export async function requireAuth(req) {
     const options = { secretKey };
     if (parties.length) options.authorizedParties = parties;
     const claims = await verifyToken(token, options);
-    return { ok: true, userId: claims.sub, sessionId: claims.sid };
+    return { ok: true, userId: claims.sub, sessionId: claims.sid, factorVerificationAge: claims.fva };
   } catch {
     return { ok: false, status: 401, error: 'Your session is no longer valid. Please sign in again.' };
   }

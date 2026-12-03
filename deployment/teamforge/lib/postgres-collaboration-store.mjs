@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import { z } from 'zod';
+import { channelOnboarding, requirePrivateChannel } from './channel-onboarding.mjs';
 import { channelSkills } from './channel-skills.mjs';
 import { CollaborationError, digest, secret, validateChannel } from './collaboration-types.mjs';
 
@@ -10,6 +11,7 @@ const channelRow = row => {
   id: row.id, name: row.name, context: row.context, repo: row.repo,
   githubUserId: row.github_user_id, createdAt: Number(row.created_at),
   };
+  if (row.system_kind) value.systemKind = row.system_kind;
   if (row.removed_at != null) value.removedAt = Number(row.removed_at);
   return value;
 };
@@ -85,6 +87,7 @@ export function postgresCollaborationStore(pool, ephemeralStore) {
       });
     },
     ...channelSkills(pool, channel, transaction),
+    ...channelOnboarding(pool, { transaction, adminTransaction, channel, channelRow }),
     key: suffix => ephemeralStore.key(suffix),
     async read(suffix) {
       if (!suffix.startsWith('runtime:')) return ephemeralStore.read(suffix);
@@ -109,6 +112,7 @@ export function postgresCollaborationStore(pool, ephemeralStore) {
     async removeChannel(actor, id, confirmation) {
       return adminTransaction(actor, async client => {
         const current = await channel(actor, id, client, true);
+        requirePrivateChannel(current);
         if (confirmation !== current.name) throw new CollaborationError('Type the channel name to confirm removal.');
         const { rows: [row] } = await client.query('UPDATE tf_channels SET removed_at=COALESCE(removed_at,$2) WHERE id=$1 RETURNING *', [id, Date.now()]);
         return channelRow(row);
@@ -137,6 +141,7 @@ export function postgresCollaborationStore(pool, ephemeralStore) {
     async setRepository(actor, id, input, expectedRepo, runtime, operationId) {
       return adminTransaction(actor, async client => {
         const previous = await channel(actor, id, client, true);
+        requirePrivateChannel(previous);
         if (previous.repo !== expectedRepo) throw new CollaborationError('This channel changed. Reload its repository settings.', 409);
         const { context } = validateChannel({ name: previous.name, context: input.context });
         if (operationId) {
@@ -190,9 +195,10 @@ export function postgresCollaborationStore(pool, ephemeralStore) {
     async revoke(actor, id, subject) {
       if (subject === actor.id) throw new CollaborationError('Ask another admin to remove your access.', 403);
       await adminTransaction(actor, async client => {
-        await channel(actor, id, client, true);
+        requirePrivateChannel(await channel(actor, id, client, true));
         const { rows: [member] } = await client.query('SELECT * FROM tf_members WHERE id=$1', [subject]);
         if (member && configuredOwner(member)) throw new CollaborationError('The owner always has channel access.', 403);
+        await client.query('DELETE FROM tf_channel_grants WHERE channel_id=$1 AND email=$2', [id, member?.email || '']);
         await client.query('DELETE FROM tf_memberships WHERE channel_id = $1 AND user_id = $2', [id, subject]);
       });
     },

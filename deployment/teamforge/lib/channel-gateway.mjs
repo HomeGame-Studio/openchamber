@@ -196,7 +196,9 @@ export function createChannelGateway(config, { fetchImpl = fetch, upstreamPort =
         if (res.destroyed) return;
         const value = JSON.parse(body);
         const item = queuePath ? value.item : value;
-        const mention = modelMention(item?.text);
+        const hasExplicitModel = item?.metadata?.teamforgeModelResolved === true || Boolean(queuePath
+          && item?.sendConfig?.providerID && item.sendConfig.modelID);
+        const mention = hasExplicitModel ? null : modelMention(item?.text);
         const human = item?.metadata?.teamforgeHuman === true;
         if (mention && !syntheticPath && !human) {
           if (!mention.text && !(item.files || item.attachments)?.length) return fail(res, 400, 'Write a task after the model mention.');
@@ -217,7 +219,7 @@ export function createChannelGateway(config, { fetchImpl = fetch, upstreamPort =
           }
         }
         if ((syntheticPath || promptPath) && human) value.resume = false;
-        if (promptPath && !human) value.text = (value.text || '').replace(/^\s*@agent(?=\s|$)/i, '').trim();
+        if (promptPath && !human && !hasExplicitModel) value.text = (value.text || '').replace(/^\s*@agent(?=\s|$)/i, '').trim();
         value.metadata = { ...value.metadata, teamforgeAuthor: identity.author, teamforgeSubject: identity.subject };
         if (queuePath && item) {
           item.metadata = { ...item.metadata, teamforgeAuthor: identity.author, teamforgeSubject: identity.subject };

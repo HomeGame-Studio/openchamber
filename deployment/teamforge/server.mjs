@@ -1,14 +1,10 @@
+import originalRetired from './lib/original-retired.mjs';
+import configHandler from './api/config.js';
+import healthHandler from './api/health.js';
 import http from 'node:http';
 import { readFile, access } from 'node:fs/promises';
 import { extname, join, normalize } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { requireAuth } from './lib/auth.mjs';
-import { authorizeChannel, channelConfig } from './lib/channel-access.mjs';
-import { listMessages, storageMode } from './lib/store.mjs';
-import chatHandler from './api/chat.js';
-import repoHandler from './api/repo.js';
-import runHandler from './api/run.js';
-import attachmentHandler from './api/attachment.js';
 import githubHandler from './api/github.js';
 import collaborationHandler from './api/collaboration.js';
 
@@ -64,7 +60,7 @@ function sendJson(res, status, payload) {
 
 async function serve(req, res) {
   const requestPath = decodeURIComponent(new URL(req.url, `http://${req.headers.host}`).pathname);
-  const requested = requestPath === '/' ? '/index.html' : requestPath;
+  const requested = requestPath === '/' ? '/collaborate.html' : requestPath;
   const safePath = normalize(join(publicDir, requested));
   if (!safePath.startsWith(publicDir)) return sendJson(res, 403, { error: 'Forbidden' });
   try {
@@ -77,43 +73,22 @@ async function serve(req, res) {
 }
 
 const server = http.createServer(async (req, res) => {
+  const pathname = new URL(req.url, 'http://localhost').pathname;
+  if (/^\/api\/(chat|messages|channel-access|repo|run|attachment)(?:\/|$)/.test(pathname)) {
+    res.status = status => { res.statusCode = status; return res; };
+    res.json = payload => sendJson(res, res.statusCode || 200, payload);
+    return originalRetired(req, res);
+  }
   if (req.url.startsWith('/api/collaboration')) {
     res.status = status => { res.statusCode = status; return res; };
     res.json = payload => sendJson(res, res.statusCode || 200, payload);
     if (req.method === 'POST') return handleApi(req, res, collaborationHandler);
     return collaborationHandler(req, res);
   }
-  if (req.method === 'GET' && req.url === '/api/health') return sendJson(res, 200, { ok: true, gateway: Boolean(process.env.AI_GATEWAY_API_KEY), storage: storageMode(), auth: Boolean(process.env.CLERK_PUBLISHABLE_KEY && process.env.CLERK_SECRET_KEY) });
-  if (req.method === 'GET' && req.url === '/api/config') return sendJson(res, 200, { clerkPublishableKey: process.env.CLERK_PUBLISHABLE_KEY || '', channels: channelConfig(), storage: storageMode(), models: ['anthropic/claude-sonnet-4.6', 'openai/gpt-5.4', 'google/gemini-2.5-pro', 'meta/llama-4-maverick'] });
-  if (req.method === 'GET' && req.url.startsWith('/api/messages')) {
-    const channel = new URL(req.url, `http://${req.headers.host}`).searchParams.get('channel') || '';
-    const auth = await authorizeChannel(req, channel);
-    if (!auth.ok) return sendJson(res, auth.status, { error: auth.error });
-    return sendJson(res, 200, { messages: await listMessages(channel) });
-  }
-  if (req.method === 'GET' && req.url.startsWith('/api/channel-access')) {
-    const channel = new URL(req.url, `http://${req.headers.host}`).searchParams.get('channel');
-    const auth = await authorizeChannel(req, channel || '');
-    return sendJson(res, auth.ok ? 200 : auth.status, auth.ok ? { ok: true } : { error: auth.error });
-  }
-  if (req.method === 'POST' && req.url === '/api/chat') return handleApi(req, res, chatHandler);
-  if (req.url.startsWith('/api/repo')) {
-    res.status = (status) => { res.statusCode = status; return res; };
-    res.json = (payload) => sendJson(res, res.statusCode || 200, payload);
-    if (req.method === 'PUT') return handleApi(req, res, repoHandler);
-    return repoHandler(req, res);
-  }
-  if (req.url.startsWith('/api/run')) {
-    res.status = (status) => { res.statusCode = status; return res; };
-    res.json = (payload) => sendJson(res, res.statusCode || 200, payload);
-    if (req.method === 'POST') return handleApi(req, res, runHandler);
-    return runHandler(req, res);
-  }
-  if (req.url.startsWith('/api/attachment')) {
-    res.status = (status) => { res.statusCode = status; return res; };
-    res.json = (payload) => sendJson(res, res.statusCode || 200, payload);
-    if (req.method === 'POST') return handleApi(req, res, attachmentHandler);
-    return attachmentHandler(req, res);
+  if (req.method === 'GET' && ['/api/config', '/api/health'].includes(pathname)) {
+    res.status = status => { res.statusCode = status; return res; };
+    res.json = payload => sendJson(res, res.statusCode || 200, payload);
+    return (pathname === '/api/config' ? configHandler : healthHandler)(req, res);
   }
   if (req.url.startsWith('/api/github')) {
     res.status = (status) => { res.statusCode = status; return res; };

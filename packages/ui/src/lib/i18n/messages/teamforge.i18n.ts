@@ -8,8 +8,10 @@ export const teamforgeI18n = {
     "teamforge.agentFiles": "Agent & files",
     "teamforge.message": "Message your team…",
     "teamforge.sendError": "Message failed. Your draft is saved.",
-    "teamforge.mentionHint": "Chat and attach files. Tag @agent to invoke the selected model. Type /agents or @agents to choose a model.",
-    "teamforge.send": "Send"
+    "teamforge.mentionHint": "Send uses the selected model. Type /agents or @agents to choose a model.",
+    "teamforge.send": "Send",
+    "teamforge.modelUnavailable": "No available model matches @{tag}. Use /agents to choose a model.",
+    "teamforge.modelAmbiguous": "Several available models match @{tag}. Use /agents to choose one or specify @provider/model."
   },
   "de": {
     "teamforge.backToHome": "Zurück zu den Kanälen",
@@ -20,8 +22,10 @@ export const teamforgeI18n = {
     "teamforge.agentFiles": "Agent & Dateien",
     "teamforge.message": "Nachricht an dein Team…",
     "teamforge.sendError": "Senden fehlgeschlagen. Dein Entwurf bleibt erhalten.",
-    "teamforge.mentionHint": "Schreibe und hänge Dateien an. Mit @agent rufst du das gewählte Modell auf. Mit /agents oder @agents wählst du ein Modell.",
-    "teamforge.send": "Senden"
+    "teamforge.mentionHint": "Beim Senden wird das gewählte Modell verwendet. Mit /agents oder @agents wählst du ein Modell.",
+    "teamforge.send": "Senden",
+    "teamforge.modelUnavailable": "Kein verfügbares Modell passt zu @{tag}. Wähle mit /agents ein Modell.",
+    "teamforge.modelAmbiguous": "Mehrere verfügbare Modelle passen zu @{tag}. Wähle mit /agents eines aus oder gib @provider/model an."
   },
   "fr": {
     "teamforge.backToHome": "Retour aux canaux",
@@ -32,8 +36,10 @@ export const teamforgeI18n = {
     "teamforge.agentFiles": "Agent et fichiers",
     "teamforge.message": "Écrivez à votre équipe…",
     "teamforge.sendError": "Échec de l’envoi. Votre brouillon est conservé.",
-    "teamforge.mentionHint": "Discutez et joignez des fichiers. Mentionnez @agent pour appeler le modèle choisi. Tapez /agents ou @agents pour choisir un modèle.",
-    "teamforge.send": "Envoyer"
+    "teamforge.mentionHint": "L’envoi utilise le modèle sélectionné. Tapez /agents ou @agents pour choisir un modèle.",
+    "teamforge.send": "Envoyer",
+    "teamforge.modelUnavailable": "Aucun modèle disponible ne correspond à @{tag}. Utilisez /agents pour choisir un modèle.",
+    "teamforge.modelAmbiguous": "Plusieurs modèles disponibles correspondent à @{tag}. Utilisez /agents pour en choisir un ou précisez @provider/model."
   },
   "nl": {
     "teamforge.backToHome": "Terug naar kanalen",
@@ -44,8 +50,10 @@ export const teamforgeI18n = {
     "teamforge.agentFiles": "Agent en bestanden",
     "teamforge.message": "Bericht aan je team…",
     "teamforge.sendError": "Verzenden mislukt. Je concept blijft bewaard.",
-    "teamforge.mentionHint": "Chat en voeg bestanden toe. Gebruik @agent voor het geselecteerde model. Typ /agents of @agents om een model te kiezen.",
-    "teamforge.send": "Verzenden"
+    "teamforge.mentionHint": "Verzenden gebruikt het geselecteerde model. Typ /agents of @agents om een model te kiezen.",
+    "teamforge.send": "Verzenden",
+    "teamforge.modelUnavailable": "Geen beschikbaar model komt overeen met @{tag}. Kies een model met /agents.",
+    "teamforge.modelAmbiguous": "Meerdere beschikbare modellen komen overeen met @{tag}. Kies er een met /agents of geef @provider/model op."
   },
   "es": {
     "teamforge.backToHome": "Volver a los canales",
@@ -56,8 +64,10 @@ export const teamforgeI18n = {
     "teamforge.agentFiles": "Agente y archivos",
     "teamforge.message": "Escribe a tu equipo…",
     "teamforge.sendError": "No se pudo enviar. Se conserva tu borrador.",
-    "teamforge.mentionHint": "Chatea y adjunta archivos. Menciona @agent para invocar el modelo seleccionado. Escribe /agents o @agents para elegir un modelo.",
-    "teamforge.send": "Enviar"
+    "teamforge.mentionHint": "Al enviar se usa el modelo seleccionado. Escribe /agents o @agents para elegir un modelo.",
+    "teamforge.send": "Enviar",
+    "teamforge.modelUnavailable": "Ningún modelo disponible coincide con @{tag}. Usa /agents para elegir un modelo.",
+    "teamforge.modelAmbiguous": "Varios modelos disponibles coinciden con @{tag}. Usa /agents para elegir uno o especifica @provider/model."
   },
   "pt-BR": {
     "teamforge.backToHome": "Voltar aos canais",
@@ -68,8 +78,10 @@ export const teamforgeI18n = {
     "teamforge.agentFiles": "Agente e arquivos",
     "teamforge.message": "Envie uma mensagem à equipe…",
     "teamforge.sendError": "Falha no envio. Seu rascunho foi preservado.",
-    "teamforge.mentionHint": "Converse e anexe arquivos. Mencione @agent para chamar o modelo selecionado. Digite /agents ou @agents para escolher um modelo.",
-    "teamforge.send": "Enviar"
+    "teamforge.mentionHint": "O envio usa o modelo selecionado. Digite /agents ou @agents para escolher um modelo.",
+    "teamforge.send": "Enviar",
+    "teamforge.modelUnavailable": "Nenhum modelo disponível corresponde a @{tag}. Use /agents para escolher um modelo.",
+    "teamforge.modelAmbiguous": "Vários modelos disponíveis correspondem a @{tag}. Use /agents para escolher um ou especifique @provider/model."
   },
   "uk": {
     "teamforge.backToHome": "Назад до каналів",
@@ -80,8 +92,10 @@ export const teamforgeI18n = {
     "teamforge.agentFiles": "Агент і файли",
     "teamforge.message": "Напишіть команді…",
     "teamforge.sendError": "Не вдалося надіслати. Чернетку збережено.",
-    "teamforge.mentionHint": "Спілкуйтеся та додавайте файли. Позначте @agent, щоб викликати вибрану модель. Введіть /agents або @agents, щоб вибрати модель.",
-    "teamforge.send": "Надіслати"
+    "teamforge.mentionHint": "Надсилання використовує вибрану модель. Введіть /agents або @agents, щоб вибрати модель.",
+    "teamforge.send": "Надіслати",
+    "teamforge.modelUnavailable": "Жодна доступна модель не відповідає @{tag}. Виберіть модель за допомогою /agents.",
+    "teamforge.modelAmbiguous": "Кілька доступних моделей відповідають @{tag}. Виберіть одну за допомогою /agents або вкажіть @provider/model."
   },
   "pl": {
     "teamforge.backToHome": "Wróć do kanałów",
@@ -92,8 +106,10 @@ export const teamforgeI18n = {
     "teamforge.agentFiles": "Agent i pliki",
     "teamforge.message": "Napisz do zespołu…",
     "teamforge.sendError": "Wysyłanie nie powiodło się. Szkic zachowano.",
-    "teamforge.mentionHint": "Rozmawiaj i dołączaj pliki. Użyj @agent, aby wywołać wybrany model. Wpisz /agents lub @agents, aby wybrać model.",
-    "teamforge.send": "Wyślij"
+    "teamforge.mentionHint": "Wysyłanie używa wybranego modelu. Wpisz /agents lub @agents, aby wybrać model.",
+    "teamforge.send": "Wyślij",
+    "teamforge.modelUnavailable": "Żaden dostępny model nie pasuje do @{tag}. Użyj /agents, aby wybrać model.",
+    "teamforge.modelAmbiguous": "Kilka dostępnych modeli pasuje do @{tag}. Użyj /agents, aby wybrać jeden, lub podaj @provider/model."
   },
   "tr": {
     "teamforge.backToHome": "Kanallara dön",
@@ -104,8 +120,10 @@ export const teamforgeI18n = {
     "teamforge.agentFiles": "Ajan ve dosyalar",
     "teamforge.message": "Ekibine mesaj yaz…",
     "teamforge.sendError": "Mesaj gönderilemedi. Taslağın korundu.",
-    "teamforge.mentionHint": "Sohbet edin ve dosya ekleyin. Seçili modeli çağırmak için @agent yazın. Model seçmek için /agents veya @agents yazın.",
-    "teamforge.send": "Gönder"
+    "teamforge.mentionHint": "Gönderim seçili modeli kullanır. Model seçmek için /agents veya @agents yazın.",
+    "teamforge.send": "Gönder",
+    "teamforge.modelUnavailable": "@{tag} ile eşleşen kullanılabilir model yok. Model seçmek için /agents kullanın.",
+    "teamforge.modelAmbiguous": "@{tag} ile eşleşen birden fazla kullanılabilir model var. /agents ile birini seçin veya @provider/model belirtin."
   },
   "ja": {
     "teamforge.backToHome": "チャンネルに戻る",
@@ -116,8 +134,10 @@ export const teamforgeI18n = {
     "teamforge.agentFiles": "エージェントとファイル",
     "teamforge.message": "チームにメッセージ…",
     "teamforge.sendError": "送信できませんでした。下書きは保持されています。",
-    "teamforge.mentionHint": "チャットしてファイルを添付できます。@agent で選択中のモデルを呼び出します。/agents または @agents でモデルを選択できます。",
-    "teamforge.send": "送信"
+    "teamforge.mentionHint": "送信時は選択中のモデルを使用します。/agents または @agents でモデルを選択できます。",
+    "teamforge.send": "送信",
+    "teamforge.modelUnavailable": "@{tag} に一致する利用可能なモデルがありません。/agents でモデルを選択してください。",
+    "teamforge.modelAmbiguous": "@{tag} に一致する利用可能なモデルが複数あります。/agents で選択するか、@provider/model を指定してください。"
   },
   "ko": {
     "teamforge.backToHome": "채널로 돌아가기",
@@ -128,8 +148,10 @@ export const teamforgeI18n = {
     "teamforge.agentFiles": "에이전트 및 파일",
     "teamforge.message": "팀에 메시지 보내기…",
     "teamforge.sendError": "전송에 실패했습니다. 초안은 유지됩니다.",
-    "teamforge.mentionHint": "대화하고 파일을 첨부하세요. @agent로 선택한 모델을 호출하세요. /agents 또는 @agents를 입력하면 모델을 선택할 수 있습니다.",
-    "teamforge.send": "보내기"
+    "teamforge.mentionHint": "전송 시 선택한 모델을 사용합니다. /agents 또는 @agents를 입력하여 모델을 선택하세요.",
+    "teamforge.send": "보내기",
+    "teamforge.modelUnavailable": "@{tag}와 일치하는 사용 가능한 모델이 없습니다. /agents로 모델을 선택하세요.",
+    "teamforge.modelAmbiguous": "@{tag}와 일치하는 사용 가능한 모델이 여러 개 있습니다. /agents로 하나를 선택하거나 @provider/model을 지정하세요."
   },
   "zh-CN": {
     "teamforge.backToHome": "返回频道",
@@ -140,8 +162,10 @@ export const teamforgeI18n = {
     "teamforge.agentFiles": "智能体和文件",
     "teamforge.message": "给团队发消息…",
     "teamforge.sendError": "发送失败。草稿已保留。",
-    "teamforge.mentionHint": "聊天并附加文件。使用 @agent 调用所选模型。输入 /agents 或 @agents 选择模型。",
-    "teamforge.send": "发送"
+    "teamforge.mentionHint": "发送时使用所选模型。输入 /agents 或 @agents 选择模型。",
+    "teamforge.send": "发送",
+    "teamforge.modelUnavailable": "没有与 @{tag} 匹配的可用模型。请使用 /agents 选择模型。",
+    "teamforge.modelAmbiguous": "有多个可用模型与 @{tag} 匹配。请使用 /agents 选择一个，或指定 @provider/model。"
   },
   "zh-TW": {
     "teamforge.backToHome": "返回頻道",
@@ -152,8 +176,10 @@ export const teamforgeI18n = {
     "teamforge.agentFiles": "代理程式與檔案",
     "teamforge.message": "傳送訊息給團隊…",
     "teamforge.sendError": "傳送失敗。草稿已保留。",
-    "teamforge.mentionHint": "聊天並附加檔案。使用 @agent 呼叫所選模型。輸入 /agents 或 @agents 選擇模型。",
-    "teamforge.send": "傳送"
+    "teamforge.mentionHint": "傳送時使用所選模型。輸入 /agents 或 @agents 選擇模型。",
+    "teamforge.send": "傳送",
+    "teamforge.modelUnavailable": "沒有與 @{tag} 相符的可用模型。請使用 /agents 選擇模型。",
+    "teamforge.modelAmbiguous": "有多個可用模型與 @{tag} 相符。請使用 /agents 選擇一個，或指定 @provider/model。"
   },
   "ar": {
     "teamforge.backToHome": "العودة إلى القنوات",
@@ -164,8 +190,10 @@ export const teamforgeI18n = {
     "teamforge.agentFiles": "الوكيل والملفات",
     "teamforge.message": "أرسل رسالة إلى فريقك…",
     "teamforge.sendError": "تعذر الإرسال. تم الاحتفاظ بمسودتك.",
-    "teamforge.mentionHint": "تحدث وأرفق الملفات. استخدم @agent لاستدعاء النموذج المحدد. اكتب /agents أو @agents لاختيار نموذج.",
-    "teamforge.send": "إرسال"
+    "teamforge.mentionHint": "يستخدم الإرسال النموذج المحدد. اكتب /agents أو @agents لاختيار نموذج.",
+    "teamforge.send": "إرسال",
+    "teamforge.modelUnavailable": "لا يوجد نموذج متاح يطابق @{tag}. استخدم /agents لاختيار نموذج.",
+    "teamforge.modelAmbiguous": "توجد عدة نماذج متاحة تطابق @{tag}. استخدم /agents لاختيار أحدها أو حدد @provider/model."
   },
   "he": {
     "teamforge.backToHome": "חזרה לערוצים",
@@ -176,7 +204,9 @@ export const teamforgeI18n = {
     "teamforge.agentFiles": "סוכן וקבצים",
     "teamforge.message": "כתבו הודעה לצוות…",
     "teamforge.sendError": "השליחה נכשלה. הטיוטה נשמרה.",
-    "teamforge.mentionHint": "שוחחו וצרפו קבצים. תייגו @agent כדי להפעיל את המודל שנבחר. הקלידו /agents או @agents כדי לבחור מודל.",
-    "teamforge.send": "שליחה"
+    "teamforge.mentionHint": "השליחה משתמשת במודל שנבחר. הקלידו /agents או @agents כדי לבחור מודל.",
+    "teamforge.send": "שליחה",
+    "teamforge.modelUnavailable": "אין מודל זמין שתואם ל־@{tag}. השתמשו ב־/agents כדי לבחור מודל.",
+    "teamforge.modelAmbiguous": "כמה מודלים זמינים תואמים ל־@{tag}. השתמשו ב־/agents כדי לבחור אחד או ציינו @provider/model."
   }
 } as const;

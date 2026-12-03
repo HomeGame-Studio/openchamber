@@ -88,3 +88,23 @@ Banned, locked, deleted, signed-out or revoked accounts lose access; existing
 streams recheck authorization periodically, so revocation reaches an existing
 stream within the next authorization interval after that short cache expires. Workspaces opened before session
 binding was added must reopen once from Back to channels. Chats and files remain.
+
+
+# Welcome and private channel access
+
+Approved accounts enter the welcome channel. Private channels appear after an
+admin adds the teammate's verified primary email and they accept the pending
+invitation from welcome using **Send email code**. Invitations expire after
+24 hours; verification challenges expire after 5 minutes. No new invitation
+links are generated. Existing private memberships remain unchanged.
+
+Apply `lib/collaboration-schema.sql` before the portal release. It adds a unique,
+immutable welcome marker and the grant/challenge tables. An existing private
+channel named `welcome` stays private; onboarding receives a separate marked
+channel. Welcome cannot be removed, bound to a repository or revoked from a member.
+The Clerk application must use restricted invite-only access and email-code sign-in.
+
+The original application and its chat, message, access, repository, run and
+attachment APIs are retired with HTTP 410. Their stored data is preserved.
+The root opens collaboration, and public config contains only the Clerk
+publishable key. Shared GitHub, collaboration, config and health routes remain.

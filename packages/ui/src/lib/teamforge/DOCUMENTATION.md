@@ -51,14 +51,25 @@ OpenCode already persists and broadcasts non-generating context records. Using
 them keeps teammates and agents in one conversation without a second message
 database or polling transcript that can diverge from the agent's context.
 
-### One composer, explicit agent invocation
+### One composer, selected model on send
 
-Plain text and files post to the shared conversation without starting an agent.
-A leading model mention, `@agent` (the selected model), native agent mention or
-command uses native execution. Team posts bypass parallel execution, agent queues
-and permission dismissal. They retain native attachment citations and recovery;
-there is no separate team draft store. The original runtime-generation guard
-travels through asynchronous preparation and the serialized prompt write.
+Plain text and attachments use native agent execution with the composer's selected
+model. `/agents` and `@agents` still open the model picker. Existing human-only
+history remains readable, but the composer no longer creates human-only posts.
+Leading `@agent` uses the selection. Model tags resolve from the live provider
+catalog: qualified provider/model first, exact ID or name next, then a family
+prefix such as `@glm`. Within that match set the selected model wins; otherwise
+there must be exactly one match. Unknown or ambiguous model aliases show an error
+before consuming the draft. No alias pins a provider or model version.
+
+Direct and queued submissions capture the resolved model, remove its tag before
+file-mention intake and delivery, and clear effort when the tag changes models.
+Queued editable content retains the original alias while delivery text is stripped.
+Direct prompts mark `metadata.teamforgeModelResolved`; queued requests carry
+`sendConfig`. The gateway preserves both choices and does not resolve remaining
+tags again.
+Native agent mentions and shell commands keep their existing behavior. Model
+resolution is disabled without matching Teamforge runtime context.
 
 ### Why removing a channel preserves its workspace
 

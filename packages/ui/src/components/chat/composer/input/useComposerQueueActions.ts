@@ -1,4 +1,4 @@
-import { isTeamChatMessage } from '@/lib/teamforge/submission';
+import { resolveTeamComposerModel } from '@/lib/teamforge/submission';
 import type { useI18n } from '@/lib/i18n';
 import type { useComposerSessionScope } from './useComposerSessionScope';
 import type { useComposerSendAvailability } from './useComposerSendAvailability';
@@ -114,24 +114,31 @@ export function useComposerQueueActions({
         const inputSnapshot = getCurrentInputSnapshot();
         if (!inputSnapshot.hasContent || !currentSessionId || !messageQueueTarget) return;
 
-        if (isTeamChatMessage(currentSessionId, inputSnapshot.message, inputMode)
-            || planLocalSlashCommand(inputSnapshot.message, inputMode, hasDrafts, true)
+        if (planLocalSlashCommand(inputSnapshot.message, inputMode, hasDrafts, true)
             || routeGuestSlashCommand(inputSnapshot.message, inputMode, guestCommands)) {
             void handleSubmitRef.current();
             return;
         }
         if (sendHeldByMissingFolderRef.current()) return;
+        const resolvedTeamModel = resolveTeamComposerModel(inputSnapshot.message, {
+            providerId: currentProviderId ?? '', modelId: currentModelId ?? '', variant: currentVariant,
+        }, inputMode);
+        if ('error' in resolvedTeamModel) {
+            toast.error(t(resolvedTeamModel.error === 'ambiguous' ? 'teamforge.modelAmbiguous' : 'teamforge.modelUnavailable', { tag: resolvedTeamModel.tag }));
+            return;
+        }
+        const { providerId, modelId, variant } = resolvedTeamModel.model;
         const queueRuntimeKey = getRuntimeKey();
         const isQueueRuntime = captureRuntimeInstance();
         const queueTarget = messageQueueTarget;
         const queueSessionId = currentSessionId;
         const keepSessionAgent = !(currentAgentName && useSelectionStore.getState().getSessionAgentPick(queueSessionId) === currentAgentName);
-        const keepSessionModel = keepSessionAgent && !(currentProviderId && currentModelId && isSessionModelChosen(queueSessionId, currentProviderId, currentModelId));
+        const keepSessionModel = !resolvedTeamModel.modelChosen && keepSessionAgent && !(providerId && modelId && isSessionModelChosen(queueSessionId, providerId, modelId));
         const settleModelPick = useSelectionStore.getState().captureSessionModelPickSettlement(
-            queueSessionId, currentProviderId, currentModelId, queueRuntimeKey,
+            queueSessionId, providerId, modelId, queueRuntimeKey,
         );
         const resumeAfterQueue = prepareUserMessageResume(queueSessionId, queueRuntimeKey);
-        const messageToQueue = withoutShareLinkKeys(inputSnapshot.message.replace(/^\n+|\n+$/g, ''));
+        const messageToQueue = withoutShareLinkKeys(resolvedTeamModel.text.replace(/^\n+|\n+$/g, ''));
         if (!(await readSessionMentionsBeforeSend(messageToQueue))) return;
         const composerAttachments = sanitizeAttachmentsForSend(attachmentsToSend(messageToQueue));
 
@@ -156,9 +163,9 @@ export function useComposerQueueActions({
         if (!isQueueRuntime()) return;
         let attachmentsToQueue = [...composerAttachments, ...mentionAttachments];
         try {
-            if (currentProviderId && currentModelId) {
+            if (providerId && modelId) {
                 attachmentsToQueue = await attachedFilesForModel(
-                    { providerID: currentProviderId, modelID: currentModelId }, attachmentsToQueue, queueTarget.directory, isQueueRuntime,
+                    { providerID: providerId, modelID: modelId }, attachmentsToQueue, queueTarget.directory, isQueueRuntime,
                 );
             }
         } catch (error) {
@@ -219,17 +226,17 @@ export function useComposerQueueActions({
 
         try {
             await addToQueue(queueTarget, {
-                content: messageToQueue,
+                content: withoutShareLinkKeys(inputSnapshot.message.replace(/^\n+|\n+$/g, '')),
                 text: textToQueue,
                 agentMention: mention?.name,
                 skills: skillNames.length > 0 ? skillNames : undefined,
                 attachments: attachmentsToQueue.length > 0 ? attachmentsToQueue : undefined,
                 context: context.length > 0 ? context : undefined,
-                sendConfig: currentProviderId && currentModelId ? {
-                    providerID: currentProviderId,
-                    modelID: currentModelId,
+                sendConfig: providerId && modelId ? {
+                    providerID: providerId,
+                    modelID: modelId,
                     agent: currentAgentName ?? undefined,
-                    variant: currentVariant ?? undefined,
+                    variant: variant ?? undefined,
                     ...(keepSessionModel && { keepSessionModel: true }),
                     ...(keepSessionAgent && { keepSessionAgent: true }),
                 } : undefined,
@@ -241,9 +248,9 @@ export function useComposerQueueActions({
             if (goalArm.armed) useSessionGoalArmStore.getState().setArmed(true, goalArm.objectiveOverride);
             const currentInput = composerRef.current?.getValue() ?? composerText.get();
             if (!currentInput) {
-                setMessage(messageToQueue);
+                setMessage(inputSnapshot.message);
             } else {
-                useInputStore.getState().setPendingInputText(messageToQueue, 'append', mailboxTarget);
+                useInputStore.getState().setPendingInputText(inputSnapshot.message, 'append', mailboxTarget);
             }
             if (composerAttachments.length > 0) {
                 useInputStore.getState().restoreAttachedFiles(composerAttachments, chatDraftIdentity);

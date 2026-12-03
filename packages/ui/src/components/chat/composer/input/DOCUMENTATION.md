@@ -173,12 +173,16 @@ form and dialog wiring independent of a state's internal declaration order.
 
 ### Teamforge channels share the native composer
 
-Authenticated Teamforge context enables plain team messages and file attachments
-through `postTeamMessage` with `resume:false`. Explicit model/agent mentions and
-commands retain native execution. Human messages bypass parallel runs, model
-requirements, agent queue consumption and permission dismissal. Intake, citations,
-inline context, draft clearing and failed-send restoration use the same path.
-Without channel context the native composer behavior is unchanged.
+Authenticated Teamforge context sends plain text and file attachments through
+native agent execution using the selected model. Leading model aliases resolve
+against the available provider catalog before draft consumption in both direct
+and queued sends. A resolved model is an explicit selection; session-following
+logic must not discard it. Errors leave the draft intact, and failed queue writes
+restore the original text including its model tag. Queued `content` also retains
+that original tag for editing; delivery uses the separately resolved `text` and
+`sendConfig`. Direct prompts mark `metadata.teamforgeModelResolved` after native
+model selection so the gateway cannot interpret a second tag. Without channel context the
+native composer behavior is unchanged.
 
 In a live Teamforge runtime, typing `/agents` or `@agents` alone opens the
 existing model picker. The command is consumed locally, with no prompt or team

@@ -9,3 +9,5 @@
 .member{flex-wrap:wrap;border-bottom:1px solid var(--line);padding-block:12px}.member>span:first-child{flex:1;min-width:130px}.member label{margin:0}.member select{display:block;margin-top:6px;padding:8px;background:var(--raised);color:var(--text);border:1px solid var(--line);border-radius:8px;font:inherit}.member select:focus-visible{outline:2px solid var(--accent);outline-offset:3px}.member select:disabled{opacity:.45}.member button{font-size:12px}
 
 .danger{color:#f4a8b0;border-color:#8e5058}#delete-chat-form input[type="checkbox"]{width:auto;margin-inline-end:8px}#saved-channels>p{padding:0 12px;font-size:12px}
+
+.onboarding{padding:16px 24px;background:var(--panel);max-height:45dvh;overflow:auto;flex-shrink:0}.onboarding h2{margin-block:0 10px}.onboarding p{color:var(--muted);line-height:1.6}.pending-grant{padding:16px;margin-block:12px;background:var(--raised);border-radius:8px}.pending-grant h3{margin-block:0 8px}.pending-grant form{display:flex;flex-wrap:wrap;align-items:end;gap:12px;margin-block:12px}.pending-grant input{display:block;max-width:200px;margin-block-start:8px}.pending-grant [role="status"]{min-height:1.6em;overflow-wrap:anywhere}

@@ -8,10 +8,11 @@
     <nav id="channels" aria-label="Channels"></nav>
     <div class="section-label"><span>SAVED CHATS</span></div><nav id="saved-channels" aria-label="Chats from removed channels"></nav>
     <div class="sidebar-note">One channel. One repository.<br>A shared place to build.</div>
-    <footer><div id="user"></div><button id="github-account" class="quiet" hidden>Connect GitHub / manage account</button><button id="sign-out" class="quiet">Sign out</button><a href="/">Original Teamforge</a></footer>
+    <footer><div id="user"></div><button id="github-account" class="quiet" hidden>Connect GitHub / manage account</button><button id="sign-out" class="quiet">Sign out</button></footer>
   </aside>
   <main><header><div><h1 id="channel-title">Your workspace</h1><p id="channel-description">Choose a channel to begin.</p><select id="mobile-channels" aria-label="Choose channel"></select></div><div class="header-actions"><button id="repository" hidden>Repository</button><button id="skills" disabled>Skills</button><button id="chats" disabled>Chats</button><button id="members" disabled>Members</button><button id="remove-channel" hidden>Remove channel</button><button id="invite" hidden>Invite</button></div></header>
     <div id="notice" role="status" hidden></div>
+    <section id="onboarding" class="onboarding" aria-label="Welcome and pending invitations" hidden><h2>Welcome to Teamforge</h2><p>Your approved account has access here. Private channels appear only after an admin invites your email and you accept.</p><button id="refresh-grants" type="button">Refresh invitations</button><div id="pending-grants"></div></section>
     <div class="workspace-grid"><section class="agent-workspace" aria-label="Agent workspace">
       <div class="workspace-toolbar"><span>AGENT WORKSPACE <span class="muted">· OpenChamber</span></span><button id="open-workspace" disabled>Open workspace</button></div>
       <div id="empty" class="empty"><div class="spark">✦</div><h2>A place for your next idea.</h2><p id="empty-copy">Create a channel, connect a repository, and invite your teammates.</p><button id="empty-create" hidden>Create your first channel</button></div>

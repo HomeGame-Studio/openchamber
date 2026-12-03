@@ -20,10 +20,10 @@ export default async function handler(req, res) {
     if (req.method === 'POST') {
       await operation.store.requireAdmin(actor);
       if (!process.env.GITHUB_CONNECTION_SECRET) return res.status(503).json({ error: 'GitHub sign-in is being configured. Please retry shortly.' });
-      return await loginWithGithubCli(req, res, auth.userId);
+      return await loginWithGithubCli(req, res, actor.id);
     }
-    if (req.method === 'DELETE') { await revokeGithubConnection(auth.userId); return res.status(200).json({ connected: false, revoked: true }); }
-    const connection = await getGithubConnection(auth.userId);
+    if (req.method === 'DELETE') { await revokeGithubConnection(actor.id); return res.status(200).json({ connected: false, revoked: true }); }
+    const connection = await getGithubConnection(actor.id);
     if (connection) return res.status(200).json({ configured: true, connected: true, method: 'cli', login: connection.login, canConnect });
     if (!canConnect) return res.status(200).json({ connected: false, method: 'cli', canConnect: false });
     if (!actor.owner || !githubAppConfigured()) return res.status(200).json({ configured: Boolean(process.env.GITHUB_CONNECTION_SECRET), connected: false, method: 'cli' });

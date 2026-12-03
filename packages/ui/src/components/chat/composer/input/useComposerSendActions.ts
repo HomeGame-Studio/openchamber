@@ -9,7 +9,6 @@ import type { useComposerDraftText } from './useComposerDraftText';
 import type { ComposerSendHandlers } from './composerSendHandlers';
 import React from 'react';
 import type { ResolvedStarter } from '../../useDraftStarters';
-import { isTeamChatMessage } from '@/lib/teamforge/submission';
 
 type Dependencies = {
     inlineContext: Pick<ReturnType<typeof useComposerInlineContext>, 'isMobileCommentOpen'>;
@@ -41,7 +40,7 @@ export function useComposerSendActions({
         if (isMobileCommentOpen()) return;
         if (pendingFirstSend) return;
         const inputSnapshot = getCurrentInputSnapshot();
-        const canQueue = !isTeamChatMessage(currentSessionId, inputSnapshot.message, inputMode) && !isBtwActive && !isPageWaiting && inputMode === 'normal' && inputSnapshot.hasContent && currentSessionId && (currentSessionPhase !== 'idle' || autoReviewRunning);
+        const canQueue = !isBtwActive && !isPageWaiting && inputMode === 'normal' && inputSnapshot.hasContent && currentSessionId && (currentSessionPhase !== 'idle' || autoReviewRunning);
         if (followUpBehavior === 'queue' && canQueue) {
             void handleQueueMessage();
         } else if (followUpBehavior === 'steer' && canQueue) {

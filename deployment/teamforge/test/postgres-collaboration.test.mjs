@@ -333,4 +333,109 @@ test('Postgres collaboration contracts', { skip: !process.env.TEAMFORGE_TEST_DAT
     assert.ok((await store.list(alice)).some(row => row.id === channel.id));
   });
 
+  await t.test('onboarding uses an immutable marker and never adopts a private welcome name', async () => {
+    const privateWelcome = await create('welcome');
+    await join(privateWelcome, alice);
+    const newcomer = { id: 'newcomer', name: 'New teammate', email: 'new@example.test', sessionId: 'session-new' };
+    const before = await store.list(alice);
+    const [welcome, same] = await Promise.all([store.ensureWelcome(newcomer), store.ensureWelcome({ ...alice, sessionId: 'session-alice' })]);
+    assert.equal(welcome.id, same.id); assert.notEqual(welcome.id, privateWelcome.id);
+    assert.equal(welcome.systemKind, 'welcome'); assert.match(welcome.name, /^welcome-/);
+    assert.equal(welcome.repo, '');
+    assert.deepEqual(await store.list(newcomer), [welcome]);
+    assert.deepEqual((await store.list(alice)).filter(row => row.id !== welcome.id), before);
+    await assert.rejects(store.channel(newcomer, privateWelcome.id), status(404));
+    assert.equal((await store.channel(owner, privateWelcome.id)).systemKind, undefined);
+    assert.equal((await store.ensureWelcome(newcomer)).id, welcome.id);
+    await assert.rejects(store.removeChannel(owner, welcome.id, welcome.name), status(403));
+    await assert.rejects(store.setRepository(owner, welcome.id, { repo: 'HomeGame-Studio/private' }, ''), status(403));
+    await assert.rejects(store.revoke(owner, welcome.id, newcomer.id), status(403));
+    await assert.rejects(store.createGrant(owner, welcome.id, bob.email), status(403));
+    await assert.rejects(pool.query('UPDATE tf_channels SET system_kind=NULL WHERE id=$1', [welcome.id]), /immutable/);
+    await assert.rejects(pool.query("UPDATE tf_channels SET system_kind='welcome' WHERE id=$1", [privateWelcome.id]), /immutable/);
+    await assert.rejects(pool.query("UPDATE tf_channels SET repo='private' WHERE id=$1", [welcome.id]), /without a repository/);
+    await assert.rejects(pool.query('DELETE FROM tf_channels WHERE id=$1', [welcome.id]), /cannot be deleted/);
+    const fake = await store.create(owner, { name: 'fake-welcome', systemKind: 'welcome' });
+    assert.equal((await store.channel(owner, fake.id)).systemKind, undefined);
+  });
+
+  await t.test('pending private grants require the intended email, session, fresh signed factor age and single-use challenge', async () => {
+    const channel = await create('code-grants');
+    const recipient = { ...bob, sessionId: 'current-session', clerkUserId: 'new-company-bob', firstFactorAge: 0 };
+    await assert.rejects(store.createGrant(alice, channel.id, bob.email), status(403));
+    await assert.rejects(store.createGrant(owner, channel.id, 'invalid'), status(400));
+    const grant = await store.createGrant(owner, channel.id, ' BOB@example.test ');
+    assert.deepEqual(await store.pendingGrants({ ...alice, sessionId: 'alice-session' }), []);
+    assert.deepEqual(await store.pendingGrants(recipient), [grant]);
+    await assert.rejects(store.channel(recipient, channel.id), status(404));
+    await assert.rejects(store.beginGrant({ ...recipient, email: alice.email }, grant.id), status(410));
+    const proof = await store.beginGrant(recipient, grant.id);
+    assert.ok(proof.expiresAt <= Date.now() + 300000);
+    for (const challenge of [undefined, null, 1, {}, [], [proof.challenge], '', 'a'.repeat(42), 'a'.repeat(44), '!'.repeat(43)]) {
+      await assert.rejects(store.acceptGrant(recipient, grant.id, challenge), status(410));
+    }
+    for (const firstFactorAge of [undefined, null, -1, 6, '0', NaN, 0.5]) {
+      await assert.rejects(store.acceptGrant({ ...recipient, firstFactorAge }, grant.id, proof.challenge), status(403));
+    }
+    await assert.rejects(store.acceptGrant({ ...recipient, sessionId: 'another-session' }, grant.id, proof.challenge), status(410));
+    await assert.rejects(store.acceptGrant({ ...recipient, id: 'another-actor' }, grant.id, proof.challenge), status(410));
+    await assert.rejects(store.acceptGrant({ ...recipient, email: alice.email }, grant.id, proof.challenge), status(410));
+    const outcomes = await Promise.allSettled([
+      store.acceptGrant({ ...recipient, firstFactorAge: 5 }, grant.id, proof.challenge),
+      store.acceptGrant(recipient, grant.id, proof.challenge),
+    ]);
+    assert.equal(outcomes.filter(row => row.status === 'fulfilled').length, 1);
+    assert.ok(outcomes.some(row => row.status === 'rejected' && status(410)(row.reason)));
+    assert.equal((await store.channel(recipient, channel.id)).id, channel.id);
+    assert.deepEqual(await store.pendingGrants(recipient), []);
+    assert.equal((await pool.query('SELECT * FROM tf_grant_challenges WHERE grant_id=$1', [grant.id])).rowCount, 0);
+    await assert.rejects(store.createGrant(owner, channel.id, bob.email), status(409));
+    await store.revoke(owner, channel.id, bob.id);
+    await assert.rejects(store.acceptGrant(recipient, grant.id, proof.challenge), status(410));
+    await assert.rejects(store.channel(recipient, channel.id), status(404));
+  });
+
+  await t.test('reissued, expired and removed-channel grants cannot revive stale access', async () => {
+    const channel = await create('grant-lifecycle');
+    const recipient = { ...alice, sessionId: 'alice-session', firstFactorAge: 0 };
+    let grant = await store.createGrant(owner, channel.id, alice.email);
+    const first = await store.beginGrant(recipient, grant.id);
+    const second = await store.beginGrant(recipient, grant.id);
+    await assert.rejects(store.acceptGrant(recipient, grant.id, first.challenge), status(410));
+    const replacement = await store.createGrant(owner, channel.id, alice.email);
+    await assert.rejects(store.acceptGrant(recipient, grant.id, second.challenge), status(410));
+    grant = replacement;
+    const proof = await store.beginGrant(recipient, grant.id);
+    await pool.query('UPDATE tf_grant_challenges SET expires_at=0 WHERE grant_id=$1', [grant.id]);
+    await assert.rejects(store.acceptGrant(recipient, grant.id, proof.challenge), status(410));
+    const fresh = await store.beginGrant(recipient, grant.id);
+    await pool.query('UPDATE tf_channel_grants SET expires_at=0 WHERE id=$1', [grant.id]);
+    await assert.rejects(store.acceptGrant(recipient, grant.id, fresh.challenge), status(410));
+    assert.deepEqual(await store.pendingGrants(recipient), []);
+    grant = await store.createGrant(owner, channel.id, alice.email);
+    const pending = await store.beginGrant(recipient, grant.id);
+    await store.removeChannel(owner, channel.id, channel.name);
+    await assert.rejects(store.beginGrant(recipient, grant.id), status(410));
+    await assert.rejects(store.acceptGrant(recipient, grant.id, pending.challenge), status(410));
+    assert.deepEqual(await store.pendingGrants(recipient), []);
+    await store.restoreChannel(owner, channel.id);
+    await store.revoke(owner, channel.id, alice.id);
+    await assert.rejects(store.acceptGrant(recipient, grant.id, pending.challenge), status(410));
+  });
+
+  await t.test('a failed grant acceptance rolls back membership and preserves the challenge for retry', async () => {
+    const channel = await create('grant-rollback');
+    const recipient = { id: 'rollback-recipient', name: 'New member', email: 'rollback@example.test', sessionId: 'rollback-session', firstFactorAge: 0 };
+    const grant = await store.createGrant(owner, channel.id, recipient.email);
+    const proof = await store.beginGrant(recipient, grant.id);
+    await pool.query(`CREATE FUNCTION reject_grant_member() RETURNS trigger LANGUAGE plpgsql AS $$
+      BEGIN IF NEW.id = 'rollback-recipient' THEN RAISE EXCEPTION 'fixture failure'; END IF; RETURN NEW; END $$;
+      CREATE TRIGGER reject_grant_member BEFORE INSERT ON tf_members FOR EACH ROW EXECUTE FUNCTION reject_grant_member()`);
+    try { await assert.rejects(store.acceptGrant(recipient, grant.id, proof.challenge), /fixture failure/); }
+    finally { await pool.query('DROP TRIGGER reject_grant_member ON tf_members; DROP FUNCTION reject_grant_member()'); }
+    await assert.rejects(store.channel(recipient, channel.id), status(404));
+    assert.equal((await pool.query('SELECT 1 FROM tf_grant_challenges WHERE token_hash=$1', [digest(proof.challenge)])).rowCount, 1);
+    assert.equal((await store.acceptGrant(recipient, grant.id, proof.challenge)).id, channel.id);
+  });
+
 });

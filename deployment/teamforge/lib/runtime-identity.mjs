@@ -7,7 +7,8 @@ import { redisCommand } from './store.mjs';
 const lifetime = 10000;
 export async function cachedRuntimeActor(identity, { command = redisCommand, verify = runtimeActor, now = Date.now, wait = delay } = {}) {
   if (!identity.sessionId) return verify(identity);
-  const key = 'teamforge:v2:identity:' + digest(identity.id + ':' + identity.sessionId);
+  // An authentication cutover invalidates previously cached account checks.
+  const key = 'teamforge:v2:identity:' + digest((process.env.CLERK_PUBLISHABLE_KEY || '') + ':' + identity.id + ':' + identity.sessionId);
   const lock = key + ':lock';
   const token = randomUUID();
   const deadline = now() + 6000;

@@ -86,7 +86,7 @@ test('gateway requires channel access, isolates credentials, and rewrites a tagg
   const prompt = requests[1];
   assert.equal(prompt.headers.cookie, undefined); assert.equal(prompt.headers.authorization, undefined);
   assert.equal(JSON.parse(prompt.body).text, 'build a demo'); assert.equal(JSON.parse(prompt.body).metadata.teamforgeAuthor, 'Alice');
-  const queued = await fetch(url + '/api/message-queue/sessions/ses_1/items', { method: 'POST', headers, body: JSON.stringify({ directory: '/repo', item: { text: '@claude review next', content: '@claude review next', attachments: [], sendConfig: { providerID: 'old', modelID: 'old', variant: 'high', agent: 'build' } } }) });
+  const queued = await fetch(url + '/api/message-queue/sessions/ses_1/items', { method: 'POST', headers, body: JSON.stringify({ directory: '/repo', item: { text: '@claude review next', content: '@claude review next', attachments: [], sendConfig: { variant: 'high', agent: 'build' } } }) });
   assert.equal(queued.status, 200);
   assert.equal(requests.length, 3, 'queueing must not switch the active session model');
   const item = JSON.parse(requests[2].body).item;
@@ -491,4 +491,33 @@ test('only current admins delete chats and default context recovers after a chat
   const missing = await context('?chat=ses_original');
   assert.equal(missing.sessionId, null); assert.match(missing.notice, /deleted/); assert.equal(missing.portal, 'https://teamforge.example');
   assert.equal(created, 2, 'a deleted-chat link must not create a replacement');
+});
+
+test('client-resolved direct and queued prompts keep their model and remaining mentions', async t => {
+  const forwarded = [];
+  const { url, headers } = await workspaceGateway(t, async (req, res) => {
+    let body = ''; for await (const chunk of req) body += chunk;
+    forwarded.push({ path: req.url, body: JSON.parse(body) });
+    res.setHeader('content-type', 'application/json'); res.end('{}');
+  });
+  const prompt = { text: '@claude compare these', metadata: { teamforgeModelResolved: true } };
+  assert.equal((await fetch(url + '/api/session/ses_1/prompt', { method: 'POST', headers, body: JSON.stringify(prompt) })).status, 200);
+  assert.deepEqual(forwarded.map(request => request.path), ['/api/session/ses_1/prompt']);
+  assert.equal(forwarded[0].body.text, prompt.text);
+  assert.equal(forwarded[0].body.metadata.teamforgeAuthor, 'Alice');
+  const item = { text: '@claude compare these', content: '@agent @claude compare these', sendConfig: { providerID: 'openai', modelID: 'gpt-6', variant: 'high' } };
+  assert.equal((await fetch(url + '/api/message-queue/sessions/ses_1/items', { method: 'POST', headers, body: JSON.stringify({ directory: '/repo', item }) })).status, 200);
+  assert.equal(forwarded.length, 2);
+  assert.equal(forwarded[1].body.item.text, item.text);
+  assert.equal(forwarded[1].body.item.content, item.content);
+  assert.deepEqual(forwarded[1].body.item.sendConfig, item.sendConfig);
+  const selected = { text: '@agent keep this literal', metadata: { teamforgeModelResolved: true } };
+  assert.equal((await fetch(url + '/api/session/ses_1/prompt', { method: 'POST', headers, body: JSON.stringify(selected) })).status, 200);
+  assert.equal(forwarded[2].body.text, selected.text);
+  for (const sendConfig of [{ providerID: 123, modelID: 'gpt-6' }, { providerID: 'openai', modelID: { id: 'gpt-6' } }]) {
+    const invalid = { ...item, sendConfig };
+    assert.equal((await fetch(url + '/api/message-queue/sessions/ses_1/items', { method: 'POST', headers, body: JSON.stringify({ directory: '/repo', item: invalid }) })).status, 200);
+    assert.deepEqual(forwarded.at(-1).body.item.sendConfig, sendConfig);
+    assert.equal(forwarded.at(-1).body.item.text, item.text);
+  }
 });

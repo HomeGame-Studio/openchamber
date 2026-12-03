@@ -4,8 +4,8 @@ import { channelLease, finishRepositorySwitch } from './channel-repository.mjs';
 import { Sandbox } from '@vercel/sandbox';
 import { readFile } from 'node:fs/promises';
 import { configureAgentNetwork } from './agent-network.mjs';
-import { provisionArtifactTools } from './artifact-tools.mjs';
-import { configureImageGeneration } from './image-generation.mjs';
+import { provisionArtifactTools, ARTIFACT_TOOLS_VERSION } from './artifact-tools.mjs';
+import { configureImageGeneration, DEFAULT_IMAGE_MODEL } from './image-generation.mjs';
 import { repoCloneAuth } from './github-app.mjs';
 import { sealConnection, openConnection } from './github-connection.mjs';
 import { secret, digest, CollaborationError } from './collaboration-store.mjs';
@@ -56,9 +56,73 @@ export async function ensureOpenChamber(sandbox) {
   if (started.exitCode !== 0 && (await probe()).exitCode === 0) return;
   await checked(started, 'OpenChamber could not start.');
 }
+function provisionFingerprint(channel, build, portal, configuration) {
+  if (!configuration.revision) return null;
+  return digest(JSON.stringify({
+    configuration, build: build.sha256, portal,
+    channel: { id: channel.id, name: channel.name, repo: channel.repo, context: channel.context, githubUserId: channel.githubUserId },
+  }));
+}
+
+// A waiter only reads and probes. A timed-out SDK call cannot later provision,
+// stop, unpause or change the runtime after this caller releases its lock.
+async function reuseCompletedRuntime(store, id, portal, configuration, requestedAt) {
+  const controller = new AbortController();
+  const { signal } = controller;
+  let timer;
+  const busy = () => new CollaborationError('The workspace could not be reused yet. Reopen it to retry.', 409);
+  try {
+    return await Promise.race([
+      (async () => {
+        const channel = await store.channel({ owner: true }, id);
+        signal.throwIfAborted();
+        const build = JSON.parse(await readFile(new URL('../public/openchamber-build.json', import.meta.url), 'utf8'));
+        signal.throwIfAborted();
+        if (!/^[a-f0-9]{64}$/.test(build.sha256)) throw busy();
+        const record = await store.read(`runtime:${id}`);
+        signal.throwIfAborted();
+        const fingerprint = provisionFingerprint(channel, build, portal, configuration);
+        if (!fingerprint || !record?.name || !record.origin || record.status !== 'ready' || record.repositorySwitch
+          || !(record.openCompletedAt > requestedAt) || record.provisionFingerprint !== fingerprint) throw busy();
+        const current = await Sandbox.get({ name: record.name, resume: false, signal });
+        signal.throwIfAborted();
+        // Sandbox.runCommand auto-resumes stopped compute; probe only this session.
+        const health = await current.currentSession().runCommand({ cmd: 'node', args: ['--input-type=module', '-e',
+          'try { const signal=AbortSignal.timeout(3000); const [r,g]=await Promise.all([fetch("http://127.0.0.1:3000/health",{signal}),fetch("http://127.0.0.1:1024/",{signal})]); const h=await r.json(); process.exit(r.ok&&h.openchamberVersion&&h.isOpenCodeReady&&g.status===401?0:1) } catch { process.exit(1) }'], timeoutMs: 5000, signal });
+        signal.throwIfAborted();
+        if (health.exitCode !== 0 || current.domain(1024) !== record.origin) throw busy();
+        return { origin: record.origin, name: current.name };
+      })(),
+      new Promise((_, reject) => { timer = setTimeout(() => { controller.abort(); reject(busy()); }, 5000); }),
+    ]);
+  } catch (error) {
+    if (error instanceof CollaborationError && error.status === 404) throw error;
+    throw busy();
+  } finally { clearTimeout(timer); }
+}
+
 export async function openChannelRuntime(store, channel, portal, { trustApprovals = {}, deferRepositoryRecovery = false } = {}) {
-  const lock = await store.lock(channel.id);
-  if (!lock) throw new CollaborationError('This workspace is already starting. Please retry in a moment.', 409);
+  // Wait on the shared lock across portal workers. Always reread channel and
+  // runtime state under the lock: it also protects repository changes.
+  const requestedAt = Date.now();
+  const gatewayKey = process.env.AI_GATEWAY_API_KEY;
+  const configuration = {
+    revision: process.env.VERCEL_GIT_COMMIT_SHA || null,
+    modelKeyHash: digest(gatewayKey || ''), connectionKeyHash: digest(process.env.GITHUB_CONNECTION_SECRET || ''),
+    version: OPENCHAMBER_VERSION, artifacts: ARTIFACT_TOOLS_VERSION, imageModel: DEFAULT_IMAGE_MODEL,
+  };
+  const deadline = performance.now() + 540000;
+  let lock = await store.lock(channel.id);
+  const contended = !lock;
+  while (!lock && performance.now() < deadline) {
+    await new Promise(resolve => setTimeout(resolve, Math.min(500, deadline - performance.now())));
+    if (performance.now() < deadline) lock = await store.lock(channel.id);
+  }
+  if (!lock) throw new CollaborationError('Another workspace operation is still running. Please retry shortly.', 409);
+  if (contended) {
+    try { return await reuseCompletedRuntime(store, channel.id, portal, configuration, requestedAt); }
+    finally { await store.unlock(channel.id, lock); }
+  }
   const lease = channelLease(store, channel.id, lock);
   let sandbox;
   let settingUp = false;
@@ -68,10 +132,16 @@ export async function openChannelRuntime(store, channel, portal, { trustApproval
     if (!/^[a-f0-9]{64}$/.test(build.sha256)) throw new Error('Invalid workspace build.');
     let record = await store.read(`runtime:${channel.id}`);
     if (record?.name) {
+      // A later failed reopen must not leave a prior completion reusable.
+      if (record.provisionFingerprint || record.openCompletedAt) {
+        record = { ...record };
+        delete record.provisionFingerprint; delete record.openCompletedAt;
+        await store.write(`runtime:${channel.id}`, record);
+      }
       sandbox = await Sandbox.get({ name: record.name, resume: true });
       await sandbox.extendTimeout(30 * 60 * 1000);
     } else {
-      if (!process.env.AI_GATEWAY_API_KEY) throw new CollaborationError('Model access is not configured.', 503);
+      if (!gatewayKey) throw new CollaborationError('Model access is not configured.', 503);
       let personalOnly = false;
       if (channel.repo) {
         const connector = await actorFor(channel.githubUserId);
@@ -111,7 +181,7 @@ export async function openChannelRuntime(store, channel, portal, { trustApproval
     // Also repair already-created workspaces from the original clone-path layout.
     if (channel.repo && !record.directory) await prepareRepository(sandbox, channel.repo);
     const token = openConnection(record.credential, `runtime:${channel.id}`).token;
-    await configureAgentNetwork(sandbox, portal, process.env.AI_GATEWAY_API_KEY);
+    await configureAgentNetwork(sandbox, portal, gatewayKey);
     await provisionArtifactTools(sandbox);
     const origin = sandbox.domain(1024);
     await checked(await sandbox.asUser('root').runCommand({ cmd: 'install', args: ['-d', '-o', 'root', '-g', 'root', '-m', '755', '/opt/teamforge/shared-skills'] }), 'Could not prepare shared skills.');
@@ -162,7 +232,8 @@ For AI-generated or edited images, use the enabled openchamber_image tool and wa
     await checked(await sandbox.runCommand({ cmd: 'node', args: ['--input-type=module', '-e', 'for(let i=0;i<60;i++){try{const h=await(await fetch("http://127.0.0.1:3000/health")).json(); const gate=await fetch("http://127.0.0.1:1024/"); if(h.isOpenCodeReady&&gate.status===401)process.exit(0)}catch{} await new Promise(r=>setTimeout(r,500))}process.exit(1)'], timeoutMs: 35000 }), 'The agent server is still starting. Reopen the workspace to retry.');
     await configureImageGeneration(sandbox, { enable: !record.imageGenerationConfigured });
     await lease.check();
-    record = { ...record, directory: record.directory || '/vercel/sandbox', quietRepositoryMove: true, origin, status: 'ready', imageGenerationConfigured: true, updatedAt: Date.now() };
+    record = { ...record, directory: record.directory || '/vercel/sandbox', quietRepositoryMove: true, origin, status: 'ready', imageGenerationConfigured: true, updatedAt: Date.now(),
+      openCompletedAt: Date.now(), provisionFingerprint: provisionFingerprint(channel, build, portal, configuration) };
     await store.write(`runtime:${channel.id}`, record);
     return { origin, name: sandbox.name };
   } catch (error) {

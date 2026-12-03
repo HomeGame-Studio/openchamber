@@ -1,3 +1,4 @@
+import { resolveTeamComposerModel } from '@/lib/teamforge/submission';
 import React from 'react';
 import type { useI18n } from '@/lib/i18n';
 import type { useComposerSessionScope } from './useComposerSessionScope';
@@ -68,7 +69,6 @@ import { recordLinkedReferences } from './recordLinkedReferences';
 import { handleComposerSendFailure } from './handleComposerSendFailure';
 import { createComposerSubmitErrorMessage } from './createComposerSubmitErrorMessage';
 import { saveAttachmentsHeldForSend } from './saveAttachmentsHeldForSend';
-import { isTeamChatMessage } from '@/lib/teamforge/submission';
 
 type Dependencies = {
     i18n: Pick<ReturnType<typeof useI18n>, 't'>;
@@ -186,8 +186,7 @@ export function useComposerSubmission({
                 hasContent: options.presetText.trim().length > 0 || attachedFiles.length > 0 || hasDrafts,
             }
             : getCurrentInputSnapshot();
-        const teamHuman = !options?.queuedOnly && !isBtwActive && isTeamChatMessage(currentSessionId, inputSnapshot.message, inputMode);
-        if (!teamHuman && parallel.isActive && !options?.queuedOnly) {
+        if (parallel.isActive && !options?.queuedOnly) {
             if (parallel.runCount >= 2) void parallel.launch();
             return;
         }
@@ -202,15 +201,26 @@ export function useComposerSubmission({
             ? composerQueuedMessages.filter((message) => message.id === queuedMessageId)
             : composerQueuedMessages;
         const capturedSendConfig = queuedOnly ? queuedProjection[0]?.sendConfig : undefined;
-        const providerIdToSend = capturedSendConfig?.providerID ?? (isBtwActive ? effectiveBtwSelection.model?.providerId : currentProviderId);
-        const modelIdToSend = capturedSendConfig?.modelID ?? (isBtwActive ? effectiveBtwSelection.model?.modelId : currentModelId);
+        let providerIdToSend = capturedSendConfig?.providerID ?? (isBtwActive ? effectiveBtwSelection.model?.providerId : currentProviderId);
+        let modelIdToSend = capturedSendConfig?.modelID ?? (isBtwActive ? effectiveBtwSelection.model?.modelId : currentModelId);
         const agentNameToSend = capturedSendConfig?.agent ?? (isBtwActive ? effectiveBtwSelection.agent : currentAgentName);
-        const variantToSend = capturedSendConfig?.variant ?? (isBtwActive ? effectiveBtwSelection.variant : currentVariant);
+        let variantToSend = capturedSendConfig?.variant ?? (isBtwActive ? effectiveBtwSelection.variant : currentVariant);
+        const resolvedTeamModel = resolveTeamComposerModel(queuedOnly ? '' : inputSnapshot.message, {
+            providerId: providerIdToSend ?? '', modelId: modelIdToSend ?? '', variant: variantToSend,
+        }, inputMode);
+        if ('error' in resolvedTeamModel) {
+            toast.error(t(resolvedTeamModel.error === 'ambiguous' ? 'teamforge.modelAmbiguous' : 'teamforge.modelUnavailable', { tag: resolvedTeamModel.tag }));
+            return;
+        }
+        providerIdToSend = resolvedTeamModel.model.providerId;
+        modelIdToSend = resolvedTeamModel.model.modelId;
+        variantToSend = resolvedTeamModel.model.variant ?? undefined;
+        const composerMessage = resolvedTeamModel.text;
         const sendSessionId = isBtwActive ? btwSessionId : currentSessionId;
         const agentPick = sendSessionId ? useSelectionStore.getState().getSessionAgentPick(sendSessionId) : null;
         const keepSessionModel = capturedSendConfig
             ? capturedSendConfig.keepSessionModel === true
-            : Boolean(sendSessionId && providerIdToSend && modelIdToSend && !isSessionModelChosen(sendSessionId, providerIdToSend, modelIdToSend)
+            : !resolvedTeamModel.modelChosen && Boolean(sendSessionId && providerIdToSend && modelIdToSend && !isSessionModelChosen(sendSessionId, providerIdToSend, modelIdToSend)
                 && !(agentPick && agentPick === agentNameToSend));
         const effortRevision = providerIdToSend && modelIdToSend
             ? readEffortRevision(providerIdToSend, modelIdToSend)
@@ -328,7 +338,7 @@ export function useComposerSubmission({
             return;
         }
 
-        if (!teamHuman && (!providerIdToSend || !modelIdToSend)) {
+        if (!providerIdToSend || !modelIdToSend) {
             console.warn('Cannot send message: provider or model not selected');
             toast.error(t('chat.chatInput.toast.noModelSelected'));
             return;
@@ -342,13 +352,13 @@ export function useComposerSubmission({
             return;
         }
 
-        if (!teamHuman && currentSessionId && !queuedOnly && autoReviewRunning && !isBtwActive && !commandPlan) {
+        if (currentSessionId && !queuedOnly && autoReviewRunning && !isBtwActive && !commandPlan) {
             void handleQueueMessage();
             return;
         }
 
         let deferredQuestions: readonly FormRequest[] = [];
-        if (!teamHuman && currentSessionId && !queuedOnly && !isBtwActive && !commandPlan) {
+        if (currentSessionId && !queuedOnly && !isBtwActive && !commandPlan) {
             const [deniedPermissions, forms] = await Promise.all([
                 sessionActions.dismissOpenPermissionsForSession(currentSessionId),
                 sessionActions.dismissOpenFormsForSession(currentSessionId, { deferQuestions: inputMode !== 'shell' }),
@@ -391,6 +401,7 @@ export function useComposerSubmission({
             recordEffort: !isBtwActive && !queuedOnly,
             effortRevision,
             keepSessionModel,
+            metadata: resolvedTeamModel.modelChosen ? { teamforgeModelResolved: true } : undefined,
             keepSessionAgent: capturedSendConfig?.keepSessionAgent === true,
         };
         let sent: SentMessage | undefined;
@@ -401,7 +412,7 @@ export function useComposerSubmission({
             ...queuedProjection.flatMap((queued) => queued.attachments?.map((attachment) => attachment.filename) ?? []),
         ]);
         const readOnSendMentions = await prepareReadOnSendMentions(
-            !isBtwActive && !queuedOnly && inputSnapshot.hasContent ? [inputSnapshot.message] : [],
+            !isBtwActive && !queuedOnly && inputSnapshot.hasContent ? [composerMessage] : [],
             reservedFilenames,
             submitRuntimeKey,
             attachedFiles,
@@ -414,7 +425,7 @@ export function useComposerSubmission({
         const preparedMentions = readOnSendMentions.prepared;
 
         let queuedMessagesToSend: QueuedMessage[] = [];
-        if (!teamHuman && capturedTarget && hasQueuedMessages && !commandPlan) {
+        if (capturedTarget && hasQueuedMessages && !commandPlan) {
             try {
                 queuedMessagesToSend = await takeForSend(capturedTarget, queuedMessageId);
             } catch (error) {
@@ -441,7 +452,7 @@ export function useComposerSubmission({
             sendMessageOptions = { ...sendMessageOptions, historySubmissions };
         }
 
-        const syntheticParts = isBtwActive || teamHuman ? [] : consumePendingSyntheticParts(mailboxTarget);
+        const syntheticParts = isBtwActive ? [] : consumePendingSyntheticParts(mailboxTarget);
         const consumedDraftTarget = inlineDraftTarget;
         const drafts: InlineCommentDraft[] = consumedDraftTarget
             ? consumeDrafts(consumedDraftTarget)
@@ -474,7 +485,7 @@ export function useComposerSubmission({
 
         const outgoing = buildOutgoingMessage({
             queued: queuedMessagesToSend,
-            composerText: !queuedOnly && inputSnapshot.hasContent ? withoutSharedPageLinks(inputSnapshot.message, linkedReferencesToSend) : null,
+            composerText: !queuedOnly && inputSnapshot.hasContent ? withoutSharedPageLinks(composerMessage, linkedReferencesToSend) : null,
             composerAttachments: sentAttachedFiles,
             inlineComments: expandedDrafts,
             syntheticTexts: [
@@ -495,7 +506,7 @@ export function useComposerSubmission({
                 const { sanitizedText, attachments } = extractInlineFileMentions(text, preparedMentions, attachedFiles);
                 return { text: sanitizedText, attachments };
             },
-            sanitizeAttachments: teamHuman ? (files) => [...(files ?? [])] : sanitizeAttachmentsForSend,
+            sanitizeAttachments: sanitizeAttachmentsForSend,
             collectSkillNames: (text) => collectInlineSkillMentions(text, availableSkillNames),
         });
 
@@ -504,7 +515,7 @@ export function useComposerSubmission({
 
         if (outgoing.isEmpty) return;
 
-        const actionsNote = isBtwActive || teamHuman ? null : planRunningActionsNote(currentSessionId ?? null, collectRunningActions(projectActionsRef.current));
+        const actionsNote = isBtwActive ? null : planRunningActionsNote(currentSessionId ?? null, collectRunningActions(projectActionsRef.current));
         if (actionsNote?.text) additionalParts.push({ text: actionsNote.text, synthetic: true });
 
         if (skillNames.length > 0) {
@@ -666,12 +677,7 @@ export function useComposerSubmission({
             return;
         }
 
-        const sendPromise = teamHuman && currentSessionId ? opencodeClient.postTeamMessage({
-            runtimeKey: submitRuntimeKey, isCurrent: isSubmitRuntime, sessionId: currentSessionId,
-            directory: currentSessionDirectoryForSync ?? currentDirectory,
-            text: [primaryText, ...additionalParts.map(part => part.text)].filter(Boolean).join('\n\n'),
-            files: allAttachments.map(file => ({ type: 'file', mime: file.mimeType, filename: file.filename, url: file.dataUrl })),
-        }) : providerIdToSend && modelIdToSend ? sendMessage(
+        const sendPromise = providerIdToSend && modelIdToSend ? sendMessage(
             primaryText,
             providerIdToSend,
             modelIdToSend,

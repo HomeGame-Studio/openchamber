@@ -1,7 +1,7 @@
 import { cachedRuntimeActor } from '../lib/runtime-identity.mjs';
 import { channelChats } from '../lib/channel-chats.mjs';
 import { setChannelRepository, boundPublishInput } from '../lib/channel-repository.mjs';
-import { createClerkClient } from '@clerk/backend';
+import { requirePrivateChannel } from '../lib/channel-onboarding.mjs';
 import { actorFor, assertRoleTarget } from '../lib/collaboration-actor.mjs';
 import { requireAuth } from '../lib/auth.mjs';
 import { acquireCollaborationStore, requireCollaborationStorage, CollaborationError, digest, secret } from '../lib/collaboration-store.mjs';
@@ -69,12 +69,22 @@ export default async function handler(req, res) {
     const auth = await requireAuth(req);
     if (!auth.ok || auth.preview) throw new CollaborationError(auth.error || 'Sign in to Teamforge.', auth.status || 401);
     if (req.method !== 'GET' && req.headers.origin !== portalOrigin()) throw new CollaborationError('Open Teamforge from its workspace address and retry.', 403);
-    const actor = { ...await actorFor(auth.userId), sessionId: auth.sessionId };
+    const actor = { ...await actorFor(auth.userId), sessionId: auth.sessionId, firstFactorAge: auth.factorVerificationAge?.[0] };
     if (action === 'skills' && req.method === 'GET') return res.status(200).json({ skills: await store.skills(actor, id) });
     if (action === 'save-skill' && req.method === 'POST') return res.status(200).json({ skill: await store.saveSkill(actor, id, body.skill || {}) });
     if (action === 'delete-skill' && req.method === 'POST') { await store.deleteSkill(actor, id, body); return res.status(200).json({ ok: true }); }
     if (action === 'share-skill' && req.method === 'POST') return res.status(200).json({ skill: await store.shareSkill(actor, id, body) });
-    if (action === 'bootstrap') return res.status(200).json({ actor: { ...actor, admin: ['owner', 'admin'].includes(await store.role(actor)) }, channels: await store.list(actor), removedChannels: await store.list(actor, { removed: true }) });
+    if (['bootstrap', 'invite', 'pending-grants', 'begin-grant', 'accept-grant'].includes(action) && !store.ensureWelcome) {
+      throw new CollaborationError('Channel onboarding requires PostgreSQL storage. Contact your workspace administrator.', 503);
+    }
+    if (action === 'bootstrap' && req.method === 'GET') {
+      await store.ensureWelcome(actor);
+      return res.status(200).json({ actor: { ...actor, admin: ['owner', 'admin'].includes(await store.role(actor)) },
+        channels: await store.list(actor), removedChannels: await store.list(actor, { removed: true }), pendingGrants: await store.pendingGrants(actor) });
+    }
+    if (action === 'pending-grants' && req.method === 'GET') return res.status(200).json({ grants: await store.pendingGrants(actor) });
+    if (action === 'begin-grant' && req.method === 'POST') return res.status(200).json(await store.beginGrant(actor, body.grant));
+    if (action === 'accept-grant' && req.method === 'POST') return res.status(200).json({ channel: await store.acceptGrant(actor, body.grant, body.challenge) });
     if (action === 'remove-channel' && req.method === 'POST') return res.status(200).json({ channel: await store.removeChannel(actor, id, body.confirmation) });
     if (action === 'restore-channel' && req.method === 'POST') return res.status(200).json({ channel: await store.restoreChannel(actor, id) });
     if (action === 'chats' && req.method === 'GET') return res.status(200).json({ chats: await channelChats(store, actor, id), canDelete: ['owner', 'admin'].includes(await store.role(actor)) });
@@ -93,6 +103,7 @@ export default async function handler(req, res) {
     if (action === 'repository' && req.method === 'POST') {
       await store.requireAdmin(actor);
       const current = await store.channel(actor, id);
+      requirePrivateChannel(current);
       const runtime = await store.read(`runtime:${id}`);
       if (runtime?.name) {
         await openChannelRuntime(store, current, portalOrigin(), { trustApprovals: body.trustApprovals, deferRepositoryRecovery: true });
@@ -111,15 +122,7 @@ export default async function handler(req, res) {
     if (action === 'post' && req.method === 'POST') return res.status(201).json({ message: await store.post(actor, id, body) });
     if (action === 'revoke' && req.method === 'POST') { await store.revoke(actor, id, body.member); return res.status(200).json({ ok: true }); }
     if (action === 'invite' && req.method === 'POST') {
-      const token = await store.invite(actor, id, body.email);
-      const url = `${portalOrigin()}/collaborate.html?invite=${encodeURIComponent(token)}`;
-      const clerk = createClerkClient({ secretKey: process.env.CLERK_SECRET_KEY });
-      const existing = await clerk.users.getUserList({ emailAddress: [body.email.toLowerCase()], limit: 1 });
-      if (!existing.data.length) {
-        try { await clerk.invitations.createInvitation({ emailAddress: body.email.toLowerCase(), redirectUrl: url, ignoreExisting: true }); }
-        catch { throw new CollaborationError('Could not send the sign-up invitation. Check the email address and retry.', 502); }
-      }
-      return res.status(201).json({ url, emailSent: !existing.data.length });
+      return res.status(201).json({ grant: await store.createGrant(actor, id, body.email) });
     }
     if (action === 'launch' && req.method === 'POST') {
       const channel = await store.channel(actor, id);
